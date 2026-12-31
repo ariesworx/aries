@@ -13,6 +13,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"github.com/ariesworx/aries/internal/pqtls"
 	"github.com/ariesworx/aries/internal/proto"
 )
 
@@ -52,7 +53,7 @@ func TestKeyExchanges(t *testing.T) {
 	}
 }
 
-// kexRefused turns only a failed key exchange into its refusal, and its
+// kexRefusedBy turns only a failed key exchange into its refusal, and its
 // fix holds for an sshd before 9.9, which has no mlkem768x25519-sha256.
 func TestKexRefused(t *testing.T) {
 	t.Parallel()
@@ -68,16 +69,16 @@ func TestKexRefused(t *testing.T) {
 		{"no common host key", fmt.Errorf("ssh: handshake failed: %w", &ssh.AlgorithmNegotiationError{What: "host key"}), false},
 		{"no common cipher", &ssh.AlgorithmNegotiationError{What: "client to server cipher"}, false},
 	} {
-		e := kexRefused("aries.example.com:22", tc.err)
+		e := kexRefusedBy("aries.example.com:22", tc.err, pqtls.Default)
 		if (e != nil) != tc.want {
-			t.Errorf("%s: kexRefused = %v, want a refusal %v", tc.name, e, tc.want)
+			t.Errorf("%s: kexRefusedBy = %v, want a refusal %v", tc.name, e, tc.want)
 		}
 		if e == nil {
 			continue
 		}
 		pe, ok := errors.AsType[*proto.Error](e)
 		if !ok || Unreachable(e) {
-			t.Fatalf("%s: kexRefused = %v, want a *proto.Error that is not Unreachable", tc.name, e)
+			t.Fatalf("%s: kexRefusedBy = %v, want a *proto.Error that is not Unreachable", tc.name, e)
 		}
 		for _, s := range []string{"KexAlgorithms +curve25519-sha256", "sshd -T", "mlkem768x25519-sha256"} {
 			if !strings.Contains(pe.Fix, s) {
@@ -109,6 +110,13 @@ func TestNoCommonCipherNotKexRefusal(t *testing.T) {
 // connection, and returns what the server's handshake failed with.
 func dialOneServer(t *testing.T, sc *ssh.ServerConfig) (serverErr, err error) {
 	t.Helper()
+	return dialOneServerWith(t, sc, nil)
+}
+
+// dialOneServerWith is dialOneServer with Dial's config and options
+// edited by edit, when it is not nil.
+func dialOneServerWith(t *testing.T, sc *ssh.ServerConfig, edit func(*Config, *Options)) (serverErr, err error) {
+	t.Helper()
 	host := newKeyPair(t)
 	signer, err := ssh.NewSignerFromKey(host.priv)
 	if err != nil {
@@ -134,8 +142,12 @@ func dialOneServer(t *testing.T, sc *ssh.ServerConfig) (serverErr, err error) {
 	cfg := &Config{Project: testProject, Key: "id", Root: t.TempDir()}
 	cfg.Server.Host, cfg.Server.Port, cfg.Server.User, cfg.Server.HostKeys = "127.0.0.1", l.Addr().(*net.TCPAddr).Port, "aries", []string{host.fingerprint()}
 	newKeyPair(t).write(t, cfg.Root, "id", "", false)
-	c, err := Dial(t.Context(), cfg, Options{Timeout: patience, Getenv: noEnv,
-		UserHomeDir: func() (string, error) { return cfg.Root, nil }})
+	opts := Options{Timeout: patience, Getenv: noEnv,
+		UserHomeDir: func() (string, error) { return cfg.Root, nil }}
+	if edit != nil {
+		edit(cfg, &opts)
+	}
+	c, err := Dial(t.Context(), cfg, opts)
 	if err == nil {
 		_ = c.Close()
 	}

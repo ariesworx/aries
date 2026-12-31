@@ -24,6 +24,7 @@ import (
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/agent"
 
+	"github.com/ariesworx/aries/internal/pqtls"
 	"github.com/ariesworx/aries/internal/proto"
 	"github.com/ariesworx/aries/internal/safetext"
 )
@@ -71,6 +72,42 @@ type Options struct {
 	// Now is the time a sign-in's end and a DPoP proof are taken at.
 	// Default time.Now.
 	Now func() time.Time
+	// Warn, when set, is told of what Dial let through and a later
+	// release refuses, or a profile that cannot apply: a key exchange
+	// with no post-quantum hybrid under server.key_exchange: any, or
+	// crypto: profile: cnsa2 over SSH (docs/design/pqc.md §5.3). It is
+	// called at most once a Dial; a caller that dials again keeps it to
+	// once a process ([OnceWarn]).
+	Warn func(Warning)
+}
+
+// Warning is what Options.Warn is told: the transport ("https" or
+// "ssh"), the key exchange negotiated as crypto/tls or SSH names it, the
+// crypto: profile that cannot apply when that is the warning, and the
+// line a person reads, which ends with its fix and names the server.
+// A log takes the fields and leaves Text, the server's host among it,
+// to a person's terminal.
+type Warning struct {
+	Transport, KeyExchange, Profile string
+	// Server is where the config says the server is (a URL's host and
+	// port, or SSH's address): what a once-a-day record is keyed by,
+	// never for a log.
+	Server string
+	Text   string
+}
+
+// OnceWarn is an Options.Warn that writes to w, after "aries: ", the
+// first warning's text it is given, and drops the rest.
+func OnceWarn(w io.Writer) func(Warning) {
+	var once sync.Once
+	return func(wn Warning) { once.Do(func() { _, _ = fmt.Fprintf(w, "aries: %s\n", wn.Text) }) }
+}
+
+// warn tells opts.Warn of w, when it is set.
+func (opts Options) warn(w Warning) {
+	if opts.Warn != nil {
+		opts.Warn(w)
+	}
 }
 
 // Conn is one session with ariesd. Calls are serialized. A reader
@@ -97,9 +134,12 @@ type Conn struct {
 	// keyExchange is the key exchange the connection negotiated: TLS's
 	// group, or SSH's exchange (KeyExchange).
 	keyExchange string
-	enc         *proto.Encoder
-	dec         *proto.Decoder
-	stderr      *capBuffer
+	// kexNotice is the key exchange's warning, or "" (kexWarning), which
+	// Notices gives prime.
+	kexNotice string
+	enc       *proto.Encoder
+	dec       *proto.Decoder
+	stderr    *capBuffer
 	// kill closes the transport, ending the reader and any call.
 	kill   func() error
 	onPush func(proto.Push)
@@ -164,7 +204,7 @@ const RemoteCommand = "ariesd stdio"
 // keyExchanges are the SSH key exchanges the client offers, best first:
 // the ML-KEM hybrid, then the elliptic curves. No finite-field
 // Diffie-Hellman group is offered (docs/design/pqc.md §5.1), so an sshd
-// that offers only those is refused by [kexRefused].
+// that offers only those is refused by [kexRefusedBy].
 var keyExchanges = []string{
 	ssh.KeyExchangeMLKEM768X25519,
 	ssh.KeyExchangeCurve25519,
@@ -173,13 +213,36 @@ var keyExchanges = []string{
 	ssh.KeyExchangeECDHP256,
 }
 
-// kexRefused is the refusal of a server that offered no key exchange in
-// [keyExchanges], or nil when err is not that. No later attempt gets
-// past it, so it is never [Unreachable] and nothing is queued for it.
-func kexRefused(addr string, err error) error {
+// sshKeyExchanges are the SSH key exchanges the client offers under p:
+// the hybrid alone under pqtls.Hybrid, whatever the profile, since
+// x/crypto has no ML-KEM-1024 exchange (PQ-0b), and otherwise
+// [keyExchanges], the hybrid first, a classical one warned of (PQ-4).
+func sshKeyExchanges(p pqtls.Policy) []string {
+	if p.IsHybrid() {
+		return []string{ssh.KeyExchangeMLKEM768X25519}
+	}
+	return keyExchanges
+}
+
+// sshClassicalFix is what to do about an SSH key exchange that is not
+// post-quantum (PQ-4): HTTPS, or an sshd that has the hybrid.
+const sshClassicalFix = "connect over HTTPS, the default transport (server.url in " + ConfigFile + "), or have the server's operator update sshd to OpenSSH 9.9 or later, which has mlkem768x25519-sha256"
+
+// kexRefusedBy is the refusal of a server that offered no key exchange
+// of those p offers ([sshKeyExchanges]), or nil when err is not that.
+// No later attempt gets past it, so it is never [Unreachable] and
+// nothing is queued for it. Under pqtls.Hybrid, the fix is HTTPS, a
+// newer sshd or the opt-out, never a classical exchange.
+func kexRefusedBy(addr string, err error, p pqtls.Policy) error {
 	ne, ok := errors.AsType[*ssh.AlgorithmNegotiationError](err)
 	if !ok || ne.What != "key exchange" {
 		return nil
+	}
+	if p.IsHybrid() {
+		return &setupError{pe: proto.Errf(proto.CodeUnavailable,
+			sshClassicalFix+"; or set server.key_exchange: any in "+ConfigFile+" to allow a classical exchange until a release by "+pqtls.Removal+" removes it",
+			fmt.Sprintf("%s offers no post-quantum key exchange (it offers %s), and server.key_exchange: hybrid offers %s alone",
+				addr, safetext.From(strings.Join(ne.RequestedAlgorithms, ",")).Cut(maxStatus), ssh.KeyExchangeMLKEM768X25519))}
 	}
 	return &setupError{pe: proto.Errf(proto.CodeUnavailable,
 		"ask the server's operator to add curve25519-sha256 to sshd's KexAlgorithms (`KexAlgorithms +curve25519-sha256`), and mlkem768x25519-sha256 where `ssh -Q kex` on that machine lists it (OpenSSH 9.9 and later); `sshd -T | grep kexalgorithms` shows what sshd offers",
@@ -245,7 +308,7 @@ func Dial(ctx context.Context, cfg *Config, opts Options) (*Conn, error) {
 	// after that was not turned away before the handshake.
 	var shown bool
 	sc := &ssh.ClientConfig{
-		Config:            ssh.Config{KeyExchanges: keyExchanges},
+		Config:            ssh.Config{KeyExchanges: sshKeyExchanges(cfg.KeyExchange())},
 		User:              cfg.Server.User,
 		Auth:              []ssh.AuthMethod{ssh.PublicKeys(id.signers...)},
 		HostKeyAlgorithms: hostKeyAlgorithms(),
@@ -282,7 +345,7 @@ func Dial(ctx context.Context, cfg *Config, opts Options) (*Conn, error) {
 		if hostKeyErr != nil {
 			return nil, hostKeyErr
 		}
-		if e := kexRefused(addr, err); e != nil {
+		if e := kexRefusedBy(addr, err, cfg.KeyExchange()); e != nil {
 			return nil, e
 		}
 		if e := id.refusedKeys(addr, err); e != nil {
@@ -309,6 +372,15 @@ func Dial(ctx context.Context, cfg *Config, opts Options) (*Conn, error) {
 		return nil, proto.Errf(proto.CodeUnavailable, "check server.host and server.port in "+ConfigFile,
 			fmt.Sprintf("ssh handshake with %s failed: %s", addr, errText(err)))
 	}
+	// The warning is told at the handshake, before the hello, so a
+	// session the server then refuses is warned of too.
+	var kexNote Warning
+	if m, ok := cc.(ssh.AlgorithmsConnMetadata); ok {
+		if w, ok := kexWarning(cfg, TransportSSH, far, m.Algorithms().KeyExchange); ok {
+			kexNote = w
+			opts.warn(w)
+		}
+	}
 	client := ssh.NewClient(cc, chans, reqs)
 	c, err := start(ctx, client, tr, far, cfg, opts)
 	if err != nil {
@@ -321,7 +393,34 @@ func Dial(ctx context.Context, cfg *Config, opts Options) (*Conn, error) {
 	if m, ok := cc.(ssh.AlgorithmsConnMetadata); ok {
 		c.keyExchange = m.Algorithms().KeyExchange
 	}
+	c.kexNotice = kexNote.Text
 	return c, nil
+}
+
+// kexWarning is the warning of a connection to far over transport that
+// negotiated kex under cfg's policy, and true, or false when there is
+// none (docs/design/pqc.md §5.3): a key exchange that is not
+// post-quantum, or crypto: profile: cnsa2 over SSH, which x/crypto
+// cannot meet (PQ-0b). An unknown kex warns of nothing.
+func kexWarning(cfg *Config, transport, far, kex string) (Warning, bool) {
+	w := Warning{Transport: transport, Server: far, KeyExchange: kex}
+	switch {
+	case kex == "":
+		return Warning{}, false
+	case transport == TransportHTTPS && !HybridKeyExchange(kex):
+		w.Text = fmt.Sprintf("the TLS key exchange with %s is %s, not post-quantum, which aries refuses from its next release; fix: %s; server.key_exchange: any in %s defers the refusal until a release by %s removes it",
+			far, safetext.From(kex), tlsClassicalFix, ConfigFile, pqtls.Removal)
+	case transport == TransportSSH && kex != ssh.KeyExchangeMLKEM768X25519:
+		w.Text = fmt.Sprintf("the SSH key exchange with %s is %s, not post-quantum, which is refused after %s; fix: %s",
+			far, safetext.From(kex), pqtls.Removal, sshClassicalFix)
+	case transport == TransportSSH && cfg.KeyExchange().Profile == pqtls.CNSA2:
+		w.Profile = pqtls.CNSA2
+		w.Text = fmt.Sprintf("crypto: profile: cnsa2 cannot apply over SSH to %s, whose key exchange is %s, not ML-KEM-1024; fix: connect over HTTPS (server.url in %s) to meet CNSA 2.0",
+			far, kex, ConfigFile)
+	default:
+		return Warning{}, false
+	}
+	return w, true
 }
 
 // Key says which key signed this connection in.
@@ -337,6 +436,9 @@ func (c *Conn) KeyExchange() string { return c.keyExchange }
 // elliptic curve: TLS's groups and SSH's exchange.
 var hybridExchanges = []string{
 	tls.X25519MLKEM768.String(), tls.SecP256r1MLKEM768.String(), tls.SecP384r1MLKEM1024.String(),
+	// ML-KEM-1024 alone, which crypto: profile: cnsa2 allows (pqc.md
+	// §5.0, PQ-1): post-quantum, though no hybrid.
+	tls.MLKEM1024.String(),
 	ssh.KeyExchangeMLKEM768X25519,
 }
 
@@ -647,11 +749,19 @@ func (c *Conn) Err() error {
 // Notices returns the one-line version notices for an agent or person:
 // this client older than the server. The welcome's latest, the release
 // an operator typed in by hand, is no longer read (decision 88).
+//
+// It also says, every time, the connection's key exchange warning, if
+// it has one: prime says it whenever the warning holds, whatever was
+// shown on stderr (docs/design/pqc.md §5.3, the maintainer's option C).
 func (c *Conn) Notices(clientVersion string) []string {
+	var out []string
 	if n := proto.OlderClientWarning(clientVersion, c.Welcome.Version); n != "" {
-		return []string{n}
+		out = append(out, n)
 	}
-	return nil
+	if c.kexNotice != "" {
+		out = append(out, c.kexNotice)
+	}
+	return out
 }
 
 // Warning returns a one-line notice for the person when this client is

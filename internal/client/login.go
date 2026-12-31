@@ -20,6 +20,7 @@ import (
 	"github.com/ariesworx/aries/internal/dpop"
 	"github.com/ariesworx/aries/internal/httpproxy"
 	"github.com/ariesworx/aries/internal/keyproof"
+	"github.com/ariesworx/aries/internal/pqtls"
 	"github.com/ariesworx/aries/internal/proto"
 	"github.com/ariesworx/aries/internal/safetext"
 )
@@ -87,6 +88,9 @@ func httpClient(cfg *Config) (*http.Client, *httpproxy.Proxy, error) {
 	}
 	tr := http.DefaultTransport.(*http.Transport).Clone()
 	tr.TLSClientConfig = &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}
+	// The server's sign-in paths are the listener the WebSocket meets,
+	// held to the same key exchange.
+	cfg.KeyExchange().Apply(tr.TLSClientConfig)
 	tr.Proxy = nil
 	tr.DialContext = dialVia(p)
 	return &http.Client{Transport: tr, Timeout: loginTimeout, CheckRedirect: func(*http.Request, []*http.Request) error {
@@ -123,7 +127,7 @@ func FetchServerInfo(ctx context.Context, cfg *Config) (*ServerInfo, error) {
 	}
 	resp, err := c.Do(req)
 	if err != nil {
-		return nil, unreached(base, p, err)
+		return nil, unreached(cfg, base, p, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	b, _ := io.ReadAll(io.LimitReader(resp.Body, maxAnswer))
@@ -138,11 +142,16 @@ func FetchServerInfo(ctx context.Context, cfg *Config) (*ServerInfo, error) {
 	return &info, nil
 }
 
-// unreached words a request that did not reach the server, sent
-// through the proxy p where it is set.
-func unreached(base string, p *httpproxy.Proxy, err error) error {
+// unreached words a request to cfg's server that did not reach it, sent
+// through the proxy p where it is set. Under server.key_exchange:
+// hybrid, a server whose TLS shares no hybrid or TLS 1.3 is refused as
+// the WebSocket refuses it (hybridRefused), never as unreachable.
+func unreached(cfg *Config, base string, p *httpproxy.Proxy, err error) error {
 	if e := proxyFailed(err, base); e != nil {
 		return e
+	}
+	if cfg.KeyExchange().IsHybrid() && pqtls.Refused(err) {
+		return hybridRefused(hostOf(base), err)
 	}
 	if tlsErr, ok := errors.AsType[*tls.CertificateVerificationError](err); ok && p != nil {
 		return proto.Errf(proto.CodeAuth, httpproxy.InspectedFix(fixHost(base)),
@@ -308,7 +317,7 @@ func postForm(ctx context.Context, cfg *Config, base, u string, form url.Values,
 	}
 	resp, err := c.Do(req)
 	if err != nil {
-		return unreached(base, p, err)
+		return unreached(cfg, base, p, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	b, _ := io.ReadAll(io.LimitReader(resp.Body, maxAnswer))

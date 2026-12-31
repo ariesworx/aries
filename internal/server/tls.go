@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"runtime"
+	"slices"
 	"sync"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 	"golang.org/x/crypto/acme/autocert"
 
 	"github.com/ariesworx/aries/internal/logs"
+	"github.com/ariesworx/aries/internal/pqtls"
 	"github.com/ariesworx/aries/internal/telemetry"
 )
 
@@ -41,6 +43,10 @@ func (h HTTPSSettings) TLSConfig(log *slog.Logger, tel *telemetry.Telemetry) (Li
 	if h.TLS.MinVersion == "1.3" {
 		minVersion = tls.VersionTLS13
 	}
+	kex, err := pqtls.Parse(h.TLS.KeyExchange, h.TLS.Profile)
+	if err != nil {
+		return ListenerTLS{}, fmt.Errorf("https: tls: %w", err)
+	}
 	none := func() time.Time { return time.Time{} }
 	switch h.TLS.Mode {
 	case TLSModeFiles:
@@ -49,6 +55,7 @@ func (h HTTPSSettings) TLSConfig(log *slog.Logger, tel *telemetry.Telemetry) (Li
 			return ListenerTLS{}, err
 		}
 		cfg := &tls.Config{MinVersion: minVersion, GetCertificate: cf.get}
+		kex.Apply(cfg)
 		return ListenerTLS{TLS: cfg, Mode: TLSModeFiles, NotAfter: cf.end}, nil
 	case TLSModeACME:
 		a := h.TLS.ACME
@@ -61,11 +68,42 @@ func (h HTTPSSettings) TLSConfig(log *slog.Logger, tel *telemetry.Telemetry) (Li
 		}
 		cfg := m.TLSConfig()
 		cfg.MinVersion = minVersion
+		if kex.KeyExchange != pqtls.Any || kex.Profile != pqtls.NIST {
+			// The ACME CA's validator keeps Go's defaults (PQ-3).
+			cfg.GetConfigForClient = acmeChallengeConfig(cfg.Clone())
+			kex.Apply(cfg)
+		}
 		return ListenerTLS{TLS: cfg, Mode: TLSModeACME, NotAfter: none}, nil
 	case TLSModeProxy:
 		return ListenerTLS{Mode: TLSModeProxy, NotAfter: none}, nil
 	}
 	return ListenerTLS{}, fmt.Errorf("https: tls: mode: %q is not acme, files or proxy; fix: set it to one of them", h.TLS.Mode)
+}
+
+// ACMEChallengeProto is the ALPN protocol of ACME's TLS-ALPN-01
+// challenge (RFC 8737).
+const ACMEChallengeProto = "acme-tls/1"
+
+// acmeChallengeConfig is GetConfigForClient for an ACME listener under
+// a key exchange narrower than Go's defaults (docs/design/pqc.md §5.3,
+// PQ-3, decided): a ClientHello that offers acme-tls/1 alone, as the
+// ACME CA's validator must (RFC 8737 §3), gets base, the configuration
+// with Go's default groups and the listener's least version, whose
+// hybrid support is not the operator's to fix; any other gets the
+// listener's own. A connection that negotiates acme-tls/1 carries the
+// challenge's certificate and nothing of Aries's: autocert serves that
+// certificate only while a challenge for the name waits, and net/http
+// closes a connection of that protocol unread
+// (TestHTTPSRefusesACMEChallengeRequests).
+func acmeChallengeConfig(base *tls.Config) func(*tls.ClientHelloInfo) (*tls.Config, error) {
+	base.MinVersion = min(base.MinVersion, tls.VersionTLS12)
+	base.NextProtos = []string{ACMEChallengeProto}
+	return func(hello *tls.ClientHelloInfo) (*tls.Config, error) {
+		if slices.Equal(hello.SupportedProtos, []string{ACMEChallengeProto}) {
+			return base, nil
+		}
+		return nil, nil
+	}
 }
 
 // privateDir makes dir, mode 0700, if it is not there, and refuses one

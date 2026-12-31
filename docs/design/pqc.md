@@ -483,7 +483,7 @@ in it.
 **As built (P0, 31 December 2026).** `keyExchanges` in
 `internal/client/conn.go` is the list above, held by
 `TestKeyExchanges`. A server that offers none of it is refused by
-`kexRefused`, a setup error, never `Unreachable`, so nothing is queued
+`kexRefusedBy` (`kexRefused` before P2), a setup error, never `Unreachable`, so nothing is queued
 for it; its fix asks for `KexAlgorithms +curve25519-sha256`, and
 `mlkem768x25519-sha256` where `ssh -Q kex` lists it, since adding the
 hybrid to an sshd before 9.9 fails `sshd -t`. Ubuntu 24.04 was checked
@@ -659,7 +659,70 @@ What P1 reports, P2 refuses.
   of ariesd, browsers, the ACME validator; and Ubuntu 24.04's sshd,
   checked and lacking the hybrid (PQ-4, decided: warned, then refused
   after 31 March 2027). After 31 March 2027 a peer without a hybrid is
-  refused unless PQ-3 keeps an exception.
+  refused, with no per-peer exception beyond the ACME validator's
+  (PQ-3, decided); the hybrid is the end state, with `MLKEM1024`
+  allowed under `profile: cnsa2` (PQ-1, decided).
+
+**As built (P2's R1 part, 31 December 2026).** R1 alone; ar-7laljxw5
+makes `hybrid` and TLS 1.3 the default (R2), and ar-zw4yjsuc removes
+`any` and makes the SSH client hybrid-only (R3, by 31 March 2027).
+`internal/pqtls` holds the policy every end shares: `key_exchange:`'s
+`hybrid` or `any` (the default in R1), `crypto: profile:`'s `nist` or
+`cnsa2`, the groups each enables, TLS 1.3 under `hybrid`, and the
+recognition of a handshake refused for want of a shared group.
+crypto/tls orders the groups itself, so a policy is a set: under
+`any` with `cnsa2` the ML-KEM-1024 groups are enabled beside the
+classical curves, not put first, and the 768 hybrids are off.
+
+- The listener: `https: tls: key_exchange`, refused in mode `proxy`
+  and beside `min_version: "1.2"` under `hybrid`; `any` warns at start
+  (`tls.key_exchange_any`). The ACME exemption is a
+  `GetConfigForClient` taken only by a ClientHello whose ALPN is
+  `acme-tls/1` alone; net/http serves nothing on a connection of that
+  protocol, which a test holds. `crypto: profile: cnsa2` with SSH on
+  warns at start (`crypto.profile_ssh`) and in `aries admin status`,
+  and in mode `proxy` warns at start (`crypto.profile_proxy`), the
+  proxy's TLS being the proxy's. `aries admin status` ends the
+  transports line, after P1's handshake counts, with the listener's
+  `key_exchange`.
+- The clients: `server.key_exchange` and `crypto: profile` in
+  `.aries.yaml`, which Sextant's and aries-relay's `server:` blocks
+  take as they are (their own `crypto:` is not read, so cnsa2 does not
+  reach them). Under `any`, a classical TLS group or SSH exchange is
+  warned of as the maintainer decided (option C, 31 December 2026):
+  `aries doctor` and `prime`'s notices say it every time; an ordinary
+  command says it on stderr once a day for each server, by
+  `kex-warned.json` at the top of the data directory (a hash of where
+  the config says the server is and when it was last shown, 0600, in a
+  directory of the user's own, at most 32 servers, the one warned of
+  longest ago going first); `aries mcp` says it once a session;
+  `aries tui` and a hook print nothing of it on stderr; Sextant and the
+  relay log it once a process for each project, with a fixed message
+  and the transport and exchange as fields. `crypto: profile: cnsa2` over SSH is warned of
+  the same way, as the server warns of it. Under `hybrid` it is
+  refused, a setup error and never unreachable, so nothing is queued:
+  the WebSocket, and `aries login`'s and a workload's sign-in requests
+  alike. `pqtls.Refused` takes the peer's alert and the client's own
+  refusal of a server that answers a TLS 1.3-only hello with TLS 1.2.
+  The SSH client then offers `mlkem768x25519-sha256` alone, which R1
+  makes an opt-in rather than the R3 default.
+- The other clients: `login: key_exchange` (the sign-in and workload
+  providers) and `events: key_exchange`. Under `any`, a classical
+  group is logged once for each group (`tls.peer_classical`, naming
+  the setting and the group, never the peer), a memory bounded by the
+  groups crypto/tls has. Each is refused when it has nothing to apply
+  to: no providers, or no `events: url`. The relay's
+  `receiver.key_exchange`, which needs its TLS, is a server's: it
+  warns at start under `any` (`relay.receiver.key_exchange_any`), and
+  is held to `nist`, since relay.yaml has no `crypto:`.
+- Not built: the `//go:debug tlskex=pq` switch, which would land in R3
+  if at all; the release download, OTLP exporters and the workload
+  token's request to a platform keep Go's defaults.
+- For R1's release notes: the setting, `any` its default and warned;
+  `hybrid` and TLS 1.3 the default in the next release, with `any` an
+  opt-out; `any` removed, and classical SSH refused, in a release by
+  31 March 2027; ACME's validator excepted; a TLS proxy before ariesd
+  to be updated before the next release.
 
 ### 5.4 P3: authentication keys off P-256 and Ed25519
 

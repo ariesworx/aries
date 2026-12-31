@@ -71,7 +71,10 @@ func (r *runner) doctorConnect(ctx context.Context, cfg *client.Config) (doctor.
 	if err := r.refuseSession(); err != nil {
 		return doctor.Access{}, err
 	}
-	c, err := client.DialConfig(ctx, cfg, r.clientOptions())
+	opts := r.clientOptions()
+	// doctor names the key exchange in its own report (reach, access).
+	opts.Warn = nil
+	c, err := client.DialConfig(ctx, cfg, opts)
 	if err != nil {
 		return doctor.Access{}, err
 	}

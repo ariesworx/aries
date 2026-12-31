@@ -40,6 +40,8 @@ server:
 | `server.host_key` | The server's ED25519 host key fingerprint, `SHA256:…` | required with `host`, or `host_keys` |
 | `server.host_keys` | A list of such fingerprints, in place of `host_key`, while the server's host key is rotated ([below](#the-host-key-is-pinned)) | none |
 | `server.iap` | Reach the server through Google Cloud IAP ([below](#servers-without-a-public-ip-google-cloud-iap)) | off |
+| `server.key_exchange` | `any`: a server whose TLS group or SSH exchange is not a post-quantum hybrid is let through, and `aries` says so on standard error with the fix, once a day for each server, by a record in the data directory (`kex-warned.json`); `aries doctor` and `prime`'s notices say it every time, `aries mcp` once a session, and `aries tui` never; or `hybrid`: it is refused, `aries login` included, TLS offers only the ML-KEM hybrids and TLS 1.3, and SSH only `mlkem768x25519-sha256` ([Key exchange](server.md#key-exchange)). The next release makes `hybrid` the default; a release by 31 March 2027 removes `any` | `any` |
+| `crypto.profile` | `nist`, or `cnsa2`, which narrows TLS to CNSA 2.0's `SecP384r1MLKEM1024` or `MLKEM1024`; SSH keeps its one hybrid, `mlkem768x25519-sha256`, and `aries` says on standard error that the profile cannot apply over SSH, once a day for each server, as above | `nist` |
 | `key` | A key file inside the repository, relative to its root: the only key `aries` then offers ([below](#your-key-is-your-identity)). The file is committed and shared, so most people leave this out; set `ARIES_KEY_FILE` to name a key of your own | your default identities, then ssh-agent |
 
 Everyone on the team reads the same committed file, with whatever
@@ -95,6 +97,7 @@ What fails over HTTPS, and what is kept to send later
 |---|---|---|
 | The name does not resolve, nothing answers, the connection is reset, TLS does not finish in time, or a proxy answers 502, 503 or 504 | `cannot reach HOST:PORT`, or `HOST:PORT answered "503 …"` | Yes |
 | The server's certificate does not verify | `the TLS certificate of HOST:PORT does not verify`, with a fix naming `server.ca` | No: it is a setting to correct, or something between you and the server |
+| Under `server.key_exchange: hybrid`, the server's TLS offers no post-quantum hybrid or no TLS 1.3 | `HOST:PORT's TLS offers no post-quantum key exchange`, with a fix naming the server's `key_exchange`, a proxy that ends TLS, and `server.key_exchange: any` | No: the server, or a proxy in front of it, is to be changed |
 | The server knows none of your keys | `HOST:PORT accepted no key: aries offered …`, as over SSH, with `aries login` named as the other way in | No |
 | Your sign-in ended, was ended, or its key on this machine is not its own | `your sign-in ended at …`, or why the server refused it, with a fix naming `aries login` | No |
 | A proxy refuses the WebSocket upgrade | `HOST:PORT answered the WebSocket upgrade with "400 …"`, with a fix naming the proxy | No |

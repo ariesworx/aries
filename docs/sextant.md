@@ -119,12 +119,13 @@ It runs until an interrupt or SIGTERM, then makes the last export and
 exits 0. It exits 1 on a failure, with a line that names the fix, and
 2 on a mistake on the command line. It logs to standard error, one
 line when it starts, one when a project cannot be read (and every ten
-minutes while it still cannot), one when it is read again, and one at
-the end; never a key, a token or what the server holds.
+minutes while it still cannot), one when it is read again, one the
+first time a project's server negotiates a classical key exchange,
+and one at the end; never a key, a token or what the server holds.
 
 | Key | Default | Bounds | What it is |
 |---|---|---|---|
-| `server` | required | as `.aries.yaml`'s | The server; `ARIES_TRANSPORT=ssh` in Sextant's environment pins SSH, as for `aries` |
+| `server` | required | as `.aries.yaml`'s | The server; `ARIES_TRANSPORT=ssh` in Sextant's environment pins SSH, as for `aries`. `server.key_exchange: hybrid` refuses a server that negotiates no post-quantum hybrid; under `any`, the default for now, one is logged once for each project (`sextant.key_exchange.classical`) ([Key exchange](server.md#key-exchange)). `sextant.yaml` has no `crypto:`, so `crypto.profile: cnsa2` is not read |
 | `key` | | a file | The key Sextant signs in with, absolute or relative to the config's directory. One of `key` and `workload` |
 | `workload.kind`, `.provider` | | `azure`, `github-actions`, `google` | A service principal's sign-in, over HTTPS; not `gitlab` or `oidc`, whose job's token signs in once, and Sextant signs in again |
 | `data_dir` | | required with `workload` | Where the sign-in is kept, 0700 |

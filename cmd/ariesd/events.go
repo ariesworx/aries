@@ -21,6 +21,7 @@ func openEvents(s server.EventsSettings, log *slog.Logger, tel *telemetry.Teleme
 		Kinds: s.Kinds, Buffer: s.Buffer, BatchEvents: s.BatchEvents, BatchBytes: s.BatchBytes, Rate: s.Rate,
 		FlushInterval: s.Flush(), Timeout: s.PostTimeout(), Retries: s.RetriesOrDefault(),
 		DrainTimeout: s.Drain(), Metrics: eventsMetrics{tel}, Log: log,
+		TLS: server.PeerTLS("events", s.KeyExchange, s.Profile, log),
 	})
 	if err != nil {
 		return nil, err

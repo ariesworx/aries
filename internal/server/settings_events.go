@@ -48,6 +48,11 @@ type EventsSettings struct {
 	DrainTimeout  *Duration `yaml:"drain_timeout"`
 	// Retries of one POST. Nil is cesink.DefaultRetries; 0 is none.
 	Retries *int `yaml:"retries"`
+	// KeyExchange is pqtls.Any, the default for now, or pqtls.Hybrid,
+	// for the sink's TLS (docs/design/pqc.md §5.3), under crypto:
+	// profile:, which Profile is copied from.
+	KeyExchange string `yaml:"key_exchange"`
+	Profile     string `yaml:"-"`
 }
 
 // Flush is FlushInterval, or its default when unset. PostTimeout and

@@ -518,6 +518,9 @@ func cmdMCP(ctx context.Context, r *runner, args []string) error {
 		return session
 	}
 	opts := r.clientOptions()
+	// One agent session, one warning on its stderr, whatever was shown
+	// that day; prime's notices carry it every time.
+	opts.Warn = client.OnceWarn(r.env.Stderr)
 	opts.Session = choose("")
 	if p := cur.Load(); p != nil && p.harness != "" {
 		opts.Harness = p.harness

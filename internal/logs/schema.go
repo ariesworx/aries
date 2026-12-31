@@ -138,6 +138,10 @@ var keys = map[string]Kind{
 	"path": KindLocal, "keys": KindWord,
 	// The HTTPS listener: its TLS mode, and the server's URLs.
 	"mode": KindWord, "urls": KindLocal, "transports": KindWord,
+	// Key exchange: a key_exchange: setting's value and the setting it
+	// is ("https", "login", "events"), a negotiated group as crypto/tls
+	// names it, and crypto: profile:'s value, all words of the code's.
+	"key_exchange": KindWord, "setting": KindWord, "group": KindWord, "profile": KindWord,
 	// Sign-in: a provider's name, which is the operator's; a sign-in's
 	// id, random and no secret; how it came; and how many were pruned.
 	"provider": KindWord, "grant": KindWord, "flow": KindWord, "signins": KindWord,

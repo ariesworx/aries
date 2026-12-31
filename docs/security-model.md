@@ -1328,6 +1328,16 @@ directory. The outbox and the record beside it were the first, and
   for the configured key, or, with none configured, for the key accepted
   last time, if `aries` would still offer it; with no such record nothing
   is queued.
+- **When a key exchange was warned of.** At the top of the data
+  directory, `kex-warned.json` (0600, in a directory of the user's own)
+  records when `aries` last warned on standard error of a server whose
+  key exchange is not post-quantum, so that an ordinary command warns
+  once a day for each server ([Key exchange](server.md#key-exchange)).
+  It holds a format version and, for each warning, a hash of the
+  server's address with the transport and profile, and a time: no host
+  name, no key, no token. At most 32 warnings are kept, the one shown
+  longest ago going first, and a record that is not a regular file of
+  at most 8 KiB is not read.
 - **One principal's writes are never sent as another's.** An outbox is
   sent only on a connection the server takes for the outbox's own
   principal, whichever key `ARIES_KEY_FILE` or `key:` names by then.

@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"cmp"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
@@ -22,6 +23,7 @@ import (
 	"github.com/ariesworx/aries/internal/lazyregexp"
 	"github.com/ariesworx/aries/internal/logs"
 	"github.com/ariesworx/aries/internal/oidc"
+	"github.com/ariesworx/aries/internal/pqtls"
 	"github.com/ariesworx/aries/internal/proto"
 	"github.com/ariesworx/aries/internal/store"
 	"github.com/ariesworx/aries/internal/telemetry"
@@ -180,6 +182,17 @@ type Settings struct {
 	// empty URL, the default, leaves it off: serve uses
 	// eventbus.NopPublisher, which dials nothing and starts nothing.
 	Events EventsSettings `yaml:"events"`
+	// Crypto is crypto:, the parameters the server's TLS uses
+	// (docs/design/pqc.md §5.0).
+	Crypto CryptoSettings `yaml:"crypto"`
+}
+
+// CryptoSettings are crypto:. Profile is pqtls.NIST, the default, or
+// pqtls.CNSA2, which narrows every key_exchange: of the server's to
+// CNSA 2.0's ML-KEM-1024 groups and warns while SSH is on, since the
+// SSH library has no ML-KEM-1024 exchange (PQ-0b).
+type CryptoSettings struct {
+	Profile string `yaml:"profile"`
 }
 
 // LoginSettings are the login: settings: invitations (slice N1), and
@@ -214,6 +227,14 @@ type LoginSettings struct {
 	// Providers are where people sign in. None signs no one in; a
 	// connection over HTTPS then proves a key.
 	Providers []oidc.Settings `yaml:"providers"`
+	// KeyExchange is pqtls.Any, the default for now, or pqtls.Hybrid,
+	// for the server's requests to its sign-in and workload providers
+	// (docs/design/pqc.md §5.3); Profile is crypto: profile:, copied
+	// here. TLS, when set, is applied to those requests' TLS (PeerTLS):
+	// the caller sets it, with the log its warnings go to.
+	KeyExchange string            `yaml:"key_exchange"`
+	Profile     string            `yaml:"-"`
+	TLS         func(*tls.Config) `yaml:"-"`
 }
 
 // The defaults and bounds of login:'s times.
@@ -288,7 +309,7 @@ func openLogin(l LoginSettings, now func() time.Time, profile string) (*Login, e
 	out := &Login{TokenLifetime: time.Duration(l.TokenLifetime), FreshAuth: time.Duration(l.FreshAuth), PruneAfter: time.Duration(l.PruneAfter)}
 	for _, ps := range l.Providers {
 		p, err := oidc.Open(ps, oidc.Options{Now: now, Skew: time.Duration(l.Skew), MaxAge: time.Duration(l.MaxTokenAge),
-			Refetch: time.Duration(l.JWKSRefetch)})
+			Refetch: time.Duration(l.JWKSRefetch), TLS: l.tls()})
 		if fix := providerFileFix(err, profile); fix != "" {
 			return nil, fmt.Errorf("%w%s", err, fix)
 		}
@@ -329,12 +350,18 @@ type HTTPSSettings struct {
 // certificate from an ACME server, one from the operator's files, or
 // plain HTTP behind the operator's proxy, which terminates TLS. Only the
 // mode's own block is read. MinVersion is "1.2", the default, or "1.3".
+// KeyExchange is pqtls.Any, the default for now, or pqtls.Hybrid, which
+// refuses a client that offers no post-quantum hybrid and implies TLS
+// 1.3 (docs/design/pqc.md §5.3); it cannot apply behind a proxy.
+// Profile is crypto: profile:, copied here when the file is read.
 type TLSSettings struct {
-	Mode       string        `yaml:"mode"`
-	MinVersion string        `yaml:"min_version"`
-	ACME       ACMESettings  `yaml:"acme"`
-	Files      TLSFiles      `yaml:"files"`
-	Proxy      ProxySettings `yaml:"proxy"`
+	Mode        string        `yaml:"mode"`
+	MinVersion  string        `yaml:"min_version"`
+	KeyExchange string        `yaml:"key_exchange"`
+	Profile     string        `yaml:"-"`
+	ACME        ACMESettings  `yaml:"acme"`
+	Files       TLSFiles      `yaml:"files"`
+	Proxy       ProxySettings `yaml:"proxy"`
 }
 
 // ACMESettings are https: tls: acme:, for golang.org/x/crypto's
@@ -440,6 +467,22 @@ func (s *Settings) resolveTransports() error {
 		h.PublicURLs[i] = n
 	}
 	tl := &h.TLS
+	tl.Profile = s.Crypto.Profile
+	kex, err := pqtls.Parse(tl.KeyExchange, tl.Profile)
+	if err != nil {
+		return fmt.Errorf("https: tls: %w", err)
+	}
+	switch {
+	case tl.KeyExchange != "" && tl.Mode == TLSModeProxy:
+		return errors.New("https: tls: key_exchange cannot apply in mode proxy, where the proxy ends TLS and ariesd builds none; fix: remove it, and set the proxy's own TLS to offer X25519MLKEM768 and TLS 1.3 (docs/server.md, Behind a proxy)")
+	case kex.IsHybrid() && tl.MinVersion == "1.2":
+		return errors.New("https: tls: key_exchange: hybrid needs TLS 1.3, the only version with the hybrid groups, and min_version is \"1.2\"; fix: remove min_version, or set it to \"1.3\"")
+	case kex.IsHybrid():
+		tl.MinVersion = "1.3"
+	}
+	if tl.Mode != TLSModeProxy {
+		tl.KeyExchange = kex.KeyExchange
+	}
 	switch tl.MinVersion {
 	case "":
 		tl.MinVersion = "1.2"
@@ -685,7 +728,11 @@ func ResolveSettings(flags Settings, configPath string, getenv func(string) stri
 	if err := out.resolveClock(file); err != nil {
 		return Settings{}, err
 	}
-	out.Transports, out.HTTPS = file.Transports, file.HTTPS
+	out.Transports, out.HTTPS, out.Crypto = file.Transports, file.HTTPS, file.Crypto
+	if _, err := pqtls.Parse("", out.Crypto.Profile); err != nil {
+		return Settings{}, fmt.Errorf("crypto: %w", err)
+	}
+	out.Crypto.Profile = cmp.Or(out.Crypto.Profile, pqtls.NIST)
 	if err := out.resolveTransports(); err != nil {
 		return Settings{}, err
 	}
@@ -700,12 +747,29 @@ func ResolveSettings(flags Settings, configPath string, getenv func(string) stri
 	if err != nil {
 		return Settings{}, err
 	}
+	if out.Login.KeyExchange, err = resolveKeyExchange("login", out.Login.KeyExchange, out.Crypto.Profile); err != nil {
+		return Settings{}, err
+	}
+	out.Login.Profile = out.Crypto.Profile
 	if out.Workload, err = resolveWorkload(file.Workload); err != nil {
 		return Settings{}, err
 	}
 	if out.Events, err = resolveEvents(file.Events, getenv); err != nil {
 		return Settings{}, err
 	}
+	if out.Events.KeyExchange, err = resolveKeyExchange("events", out.Events.KeyExchange, out.Crypto.Profile); err != nil {
+		return Settings{}, err
+	}
+	// A key_exchange with no TLS client to apply to is refused, as the
+	// relay's receiver.key_exchange is without its TLS: set, it says the
+	// operator expects one that does not run.
+	switch {
+	case file.Login.KeyExchange != "" && len(out.Login.Providers) == 0 && len(out.Workload.Providers) == 0:
+		return Settings{}, errors.New("login: key_exchange is set and neither login: providers nor workload: providers names one, so it applies to nothing; fix: remove it, or add the providers it is for")
+	case file.Events.KeyExchange != "" && out.Events.URL == "":
+		return Settings{}, errors.New("events: key_exchange is set and events: url is not, so the event sink is off and it applies to nothing; fix: remove it, or set events: url")
+	}
+	out.Events.Profile = out.Crypto.Profile
 	out.Login.InviteTTL = cmp.Or(out.Login.InviteTTL, Duration(store.DefaultInviteTTL))
 	if d := time.Duration(out.Login.InviteTTL); d < store.MinInviteTTL || d > store.MaxInviteTTL {
 		return Settings{}, fmt.Errorf("login: invite_ttl is %s; it must be from %s to %s; fix: set it within that in the config file, or leave it out for the default, %s",

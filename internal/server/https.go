@@ -71,6 +71,9 @@ type HTTPS struct {
 	// Mode names the TLS mode for the status report and the log: acme,
 	// files or proxy. Empty says files with TLS, and proxy without.
 	Mode string
+	// KeyExchange is https: tls: key_exchange, any or hybrid, for the
+	// status report (docs/design/pqc.md §5.3); empty behind a proxy.
+	KeyExchange string
 	// NotAfter, when set, says when the certificate served ends, for the
 	// status report; the zero time when that is not known.
 	NotAfter func() time.Time

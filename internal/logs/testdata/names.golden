@@ -45,6 +45,8 @@ event conn.read_failed
 event conn.write_failed
 event control.index_stale
 event control.reload_failed
+event crypto.profile_proxy
+event crypto.profile_ssh
 event daemon.reload
 event daemon.serving
 event database.check_failed
@@ -110,6 +112,8 @@ event telemetry.sdk_error
 event telemetry.stop_failed
 event tls.cert_reload_failed
 event tls.cert_reloaded
+event tls.key_exchange_any
+event tls.peer_classical
 field account
 field added_by
 field addr
@@ -151,11 +155,13 @@ field from
 field full
 field gate
 field grant
+field group
 field handles
 field harness
 field history
 field inbox
 field issue
+field key_exchange
 field keys
 field kind
 field lines
@@ -178,6 +184,7 @@ field per_project
 field principal
 field principals
 field problems
+field profile
 field project
 field projects
 field provider
@@ -199,6 +206,7 @@ field schema
 field seq
 field service
 field session
+field setting
 field signal
 field signed
 field signins

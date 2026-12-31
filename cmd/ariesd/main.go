@@ -82,6 +82,7 @@ import (
 	"time"
 
 	"github.com/ariesworx/aries/internal/logs"
+	"github.com/ariesworx/aries/internal/pqtls"
 	"github.com/ariesworx/aries/internal/sdnotify"
 	"github.com/ariesworx/aries/internal/server"
 	"github.com/ariesworx/aries/internal/store"
@@ -419,6 +420,7 @@ func runDaemon(ctx context.Context, s server.Settings, log *slog.Logger, getenv 
 	if err != nil {
 		return err
 	}
+	warnKeyExchange(ctx, log, s)
 	note := sdnotify.New(getenv, os.Getpid())
 	progress := &startProgress{note: note, log: log}
 	d, err := openDaemonWith(ctx, s, log, hooks{tel: tel, events: server.NewExporter(events, tel), https: web, heartbeatEvery: note.WatchdogEvery(), heartbeat: func() {
@@ -519,7 +521,29 @@ func listenHTTPS(ctx context.Context, s server.Settings, log *slog.Logger, tel *
 		return nil, fmt.Errorf("https: listen on %s: %w; fix: free the port, or set https: listen: to another, and when it is below 1024 give ariesd CAP_NET_BIND_SERVICE (docs/server.md, The HTTPS listener)", s.HTTPS.Listen, err)
 	}
 	return &server.HTTPS{Listener: l, TLS: lt.TLS, Trusted: trusted, URLs: s.HTTPS.PublicURLs, Mode: lt.Mode, NotAfter: lt.NotAfter,
-		RefuseKeyProofV1: s.HTTPS.RefuseKeyProofV1}, nil
+		RefuseKeyProofV1: s.HTTPS.RefuseKeyProofV1, KeyExchange: s.HTTPS.TLS.KeyExchange}, nil
+}
+
+// warnKeyExchange warns, at start, of what docs/design/pqc.md §5.3
+// announces: an HTTPS listener with TLS at ariesd whose key_exchange is
+// any, which serves a classical key exchange to a client that offers no
+// hybrid, until the next release makes hybrid the default and a release
+// by 31 March 2027 removes any; and crypto: profile: cnsa2 with SSH on,
+// whose exchange cannot be ML-KEM-1024 (PQ-0b).
+func warnKeyExchange(ctx context.Context, log *slog.Logger, s server.Settings) {
+	tl := s.HTTPS.TLS
+	if s.HTTPSOn() && tl.Mode != server.TLSModeProxy && tl.KeyExchange != pqtls.Hybrid {
+		log.WarnContext(ctx, "https: tls: key_exchange is any, so a client that offers no post-quantum hybrid gets a classical key exchange; the next release makes hybrid and TLS 1.3 the default, and a release by 31 March 2027 removes any; fix: set key_exchange: hybrid once aries admin status counts no classical TLS handshakes (docs/server.md, Key exchange)",
+			"event", logs.TLSKeyExchangeAny, "key_exchange", pqtls.Any)
+	}
+	if s.HTTPSOn() && tl.Mode == server.TLSModeProxy && s.Crypto.Profile == pqtls.CNSA2 {
+		log.WarnContext(ctx, "crypto: profile: cnsa2 cannot apply to the HTTPS listener in mode proxy, where the proxy ends TLS; fix: set the proxy's own groups to SecP384r1MLKEM1024 or MLKEM1024 (docs/server.md, Key exchange)",
+			"event", logs.CryptoProfileProxy, "profile", pqtls.CNSA2)
+	}
+	if s.SSH() && s.Crypto.Profile == pqtls.CNSA2 {
+		log.WarnContext(ctx, "crypto: profile: cnsa2 cannot apply to SSH, whose library offers no ML-KEM-1024 key exchange, only mlkem768x25519-sha256; fix: serve HTTPS alone (transports: [https]) to meet CNSA 2.0 (docs/server.md, Key exchange)",
+			"event", logs.CryptoProfileSSH, "profile", pqtls.CNSA2)
+	}
 }
 
 // startProgress tells systemd, at most every 10 seconds, that the start
@@ -623,7 +647,7 @@ func openDaemonWith(ctx context.Context, s server.Settings, log *slog.Logger, h 
 		ConflictAge: time.Duration(s.ConflictAge), DueSoon: time.Duration(s.DueSoon),
 		Telemetry: h.tel, Events: h.events, Heartbeat: h.heartbeat, HeartbeatEvery: h.heartbeatEvery, NoAudit: !s.Telemetry.Audit(),
 		Clock: clk, ClockBehind: s.ClockBehind, BehindTolerance: time.Duration(s.ClockBehindTolerance), AcceptHistory: s.AcceptClockBehind,
-		NoSSH: !s.SSH(), HTTPS: h.https, Kinds: s.PrincipalKinds(), RecordMachine: s.RecordMachine, KeyTypes: s.Keys.Accept}
+		NoSSH: !s.SSH(), CryptoProfile: s.Crypto.Profile, HTTPS: h.https, Kinds: s.PrincipalKinds(), RecordMachine: s.RecordMachine, KeyTypes: s.Keys.Accept}
 	// What a schema's machine names from before record_machine become
 	// as it is migrated (exit criterion I4).
 	recordMachine := server.MachineRecorder(s.RecordMachine, h.tel.MachineHandle, h.tel.NoKey)
@@ -731,6 +755,7 @@ func daemonOfMany(ctx context.Context, s server.Settings, db *store.DB, ctl *sto
 	}
 	// The providers' files are read now, and nothing is fetched: a
 	// provider's discovery waits for the first sign-in.
+	s.Login.TLS = server.PeerTLS("login", s.Login.KeyExchange, s.Login.Profile, log)
 	if cfg.Login, err = server.OpenLogin(s.Login, ctl.Now); err != nil {
 		return nil, err
 	}
