@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -13,6 +14,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/ariesworx/aries/internal/exectest"
+	"github.com/ariesworx/aries/internal/store"
 )
 
 const (
@@ -67,7 +69,7 @@ func TestQuickstartCompose(t *testing.T) {
 	t.Parallel()
 	want := renderQuickstart(t)
 	path := filepath.Join("..", quickstartCompose)
-	if *updateBrief {
+	if *update {
 		if err := os.WriteFile(path, want, 0o644); err != nil { //nolint:gosec // a file of this repository, which people download
 			t.Fatal(err)
 		}
@@ -78,8 +80,11 @@ func TestQuickstartCompose(t *testing.T) {
 }
 
 // Each config in the generated file holds its file byte for byte once
-// Compose has read its $$ as $, so the indentation and the escaping
-// lose nothing.
+// its $$ is read as $, so the indentation and the escaping lose
+// nothing. The test reads $$ by the rule the generator writes it by,
+// Compose's, and so cannot show that Compose reads it so: the evidence
+// for that is quickstart.yml's live run, whose scripts would fail with
+// a $ lost or doubled.
 func TestQuickstartConfigsRoundTrip(t *testing.T) {
 	t.Parallel()
 	var doc struct {
@@ -235,10 +240,34 @@ func TestQuickstartNamesNoOne(t *testing.T) {
 	for _, f := range []string{quickstartTemplate, "deploy/quickstart/setup.sh"} {
 		for _, m := range regexp.MustCompile(`https?://([a-z0-9.-]+)`).FindAllStringSubmatch(read(t, f), -1) {
 			switch m[1] {
-			case "127.0.0.1", "localhost", "keycloak.localhost", "raw.githubusercontent.com":
+			case "127.0.0.1", "localhost", "keycloak.localhost", "observe", "raw.githubusercontent.com":
 			default:
 				t.Errorf("%s names the host %s: %s", f, m[1], m[0])
 			}
+		}
+	}
+}
+
+// The scripts that name a principal from a person's input refuse the
+// names the server keeps for itself, every one of them: a key under one
+// would be refused by the server only later, with less said.
+func TestScriptsRefuseReservedPrincipals(t *testing.T) {
+	t.Parallel()
+	want := slices.Sorted(slices.Values(store.ReservedPrincipals))
+	reserved := regexp.MustCompile(`(?m)^ *case \$[a-z_]+ in ([a-z|. -]+)\)$`)
+	for _, f := range []string{"deploy/quickstart/setup.sh", "deploy/docker/entrypoint.sh"} {
+		m := reserved.FindStringSubmatch(read(t, f))
+		if m == nil {
+			t.Errorf("%s has no case that refuses the reserved names", f)
+			continue
+		}
+		var got []string
+		for _, n := range strings.Split(m[1], "|") {
+			got = append(got, strings.TrimSpace(n))
+		}
+		slices.Sort(got)
+		if !slices.Equal(got, want) {
+			t.Errorf("%s refuses %v; the server reserves %v (store.ReservedPrincipals)", f, got, want)
 		}
 	}
 }

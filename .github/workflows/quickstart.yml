@@ -17,6 +17,11 @@ on:
       - deploy/docker/postgres/**
       - deploy/docker/identity/**
       - deploy/observability/**
+      # What the quickstart's config and first start rely on of ariesd and
+      # aries.
+      - cmd/ariesd/**
+      - internal/server/settings.go
+      - internal/client/**
       - .github/workflows/quickstart.yml
 permissions:
   contents: read

@@ -18,6 +18,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 project=aries-quickstart-check
 port=${QUICKSTART_PORT:-8443}
 grafana_port=${QUICKSTART_GRAFANA_PORT:-3000}
+identity_port=${QUICKSTART_IDENTITY_PORT:-8180}
 
 log() { printf 'quickstart-check: %s\n' "$*" >&2; }
 fail() {
@@ -77,12 +78,13 @@ fi
 openssl s_client -connect "127.0.0.1:$port" -tls1_3 -CAfile aries-quickstart/ca.pem -verify_return_error \
   -servername localhost </dev/null >/dev/null 2>&1 || fail "TLS 1.3 against the quickstart's CA"
 
-# run_block HEADING runs the indented lines that follow HEADING in
-# next.txt, up to the first blank line after them, but the install line.
+# run_block HEADING [SKIP] runs the indented lines that follow HEADING
+# in next.txt, up to the first blank line after them, but the install
+# line and those that match the extended regular expression SKIP.
 run_block() {
-  local cmds
+  local cmds skip=${2:-'^$'}
   cmds=$(awk -v h="$1" 'index($0, h) { on = 1; next } on && /^  [^ ]/ { print substr($0, 3); seen = 1; next } on && seen && /^$/ { exit }' aries-quickstart/next.txt |
-    grep -v '/install.sh | sh$' || true)
+    grep -v '/install.sh | sh$' | grep -Ev "$skip" || true)
   [[ -n $cmds ]] || fail "next.txt has no commands after '$1'"
   local c
   while IFS= read -r c; do
@@ -102,14 +104,71 @@ compose up -d --wait --quiet-pull || fail "the second docker compose up --wait"
 [[ $(sha256sum "aries-quickstart/$user.key") == "$key_before" ]] || fail "the second start changed the key"
 aries ready >/dev/null || fail "aries ready after the second start"
 
+# login_by_url signs bob in through the server, as next.txt's sign-in
+# block does, with curl as the browser: aries login --url prints the
+# server's address, the server sends the browser to Keycloak, bob signs
+# in with his password from Keycloak's volume, Keycloak sends the
+# browser back to the server, which exchanges the code with Keycloak
+# from its own container (the server's side of sign-in, by the
+# issuer's name), and the browser's last stop is pasted back to aries.
+# deploy/docker/smoke.sh's own does the same, with more checks. bob's
+# password goes from Keycloak's volume to the form through a pipe.
+login_by_url() {
+  local kc=(curl -sS --max-time 20 --resolve "keycloak.localhost:$identity_port:127.0.0.1")
+  local issuer=http://keycloak.localhost:$identity_port/realms/aries
+  local fifo=$dir/login.fifo errf=$dir/login.err authorize='' location page action jar pid i
+  mkfifo "$fifo"
+  ARIES_DATA_DIR=$PWD/aries-quickstart/bob aries login --url <"$fifo" >"$dir/login.out" 2>"$errf" &
+  pid=$!
+  exec 4>"$fifo"
+  for ((i = 0; i < 150; i++)); do
+    authorize=$(grep -Eo "https://localhost:$port/oauth/authorize[?][^ ]+" "$errf" | head -n 1 || true)
+    [[ -n $authorize ]] && break
+    sleep 0.2
+  done
+  [[ -n $authorize ]] || fail "aries login --url printed no URL: $(cat "$errf")"
+  location=$(curl -sS --max-time 20 --cacert aries-quickstart/ca.pem -o /dev/null -w '%{redirect_url}' "$authorize")
+  [[ $location == "$issuer/protocol/openid-connect/auth?"* ]] || fail "the server did not send the browser to Keycloak: ${location:-no redirect}"
+  jar=$(mktemp "$dir/jar.XXXXXX")
+  page=$("${kc[@]}" -D "$jar" "$location") || fail "Keycloak's sign-in page did not load"
+  printf 'Cookie: %s\n' "$(sed -n 's/^[Ss]et-[Cc]ookie: \([^;]*\);.*/\1/p' "$jar" | paste -sd ';' -)" >"$jar.cookie"
+  action=$(grep -o 'action="[^"]*"' <<<"$page" | head -n 1 | sed 's/^action="//; s/"$//; s/&amp;/\&/g')
+  [[ $action == "$issuer/login-actions/authenticate?"* ]] || fail "Keycloak's sign-in page has no login form"
+  location=$(compose exec -T keycloak cat /opt/keycloak/data/aries/bob.pass |
+    "${kc[@]}" -H @"$jar.cookie" -o /dev/null -w '%{redirect_url}' \
+      --data-urlencode username=bob --data-urlencode 'password@-' "$action") || fail "Keycloak did not take the login form"
+  [[ $location == "https://localhost:$port/auth/callback?"* ]] || fail "Keycloak did not send the browser back to the server: ${location:-no redirect}"
+  location=$(curl -sS --max-time 20 --cacert aries-quickstart/ca.pem -o /dev/null -w '%{redirect_url}' "$location")
+  [[ $location =~ ^http://127[.]0[.]0[.]1:[0-9]+/callback[?] ]] ||
+    fail "the server did not exchange Keycloak's code and send the browser back to aries: ${location:-no redirect}"
+  printf '%s\n' "$location" >&4
+  exec 4>&-
+  wait "$pid" || fail "aries login --url failed: $(cat "$dir/login.out" "$errf")"
+}
+
+if [[ $mode != observe ]] && compose ps --format '{{.Ports}}' | grep -q ':3000->'; then
+  fail "Grafana's port is published without the observe profile"
+fi
+
+if [[ $mode == https ]]; then
+  log "another QUICKSTART_USER is refused"
+  if QUICKSTART_USER=carol compose run --rm --no-deps setup >"$dir/carol.log" 2>&1; then
+    fail "setup took QUICKSTART_USER=carol after a start as $user"
+  fi
+  grep -q "started as '$user'" "$dir/carol.log" || fail "setup's refusal does not name the first user: $(tail -n 3 "$dir/carol.log")"
+fi
+
 case $mode in
 identity)
-  # aries login needs a browser; what is checked is that the server
-  # names the provider and an admin can invite at it.
   curl -fsS --cacert aries-quickstart/ca.pem "https://localhost:$port/.well-known/aries" | grep -q keycloak ||
     fail "/.well-known/aries does not name the provider keycloak"
-  grep -q 'aries login' aries-quickstart/next.txt || fail "next.txt does not say how to sign in"
-  aries admin principal add bob --invite bob@example.com --provider keycloak || fail "inviting bob at keycloak"
+  # next.txt's sign-in block, with its interactive login done by
+  # login_by_url and its password line, which prints the password, left
+  # out.
+  run_block "Sign-in (the identity profile)" 'aries login|aries whoami|bob[.]pass'
+  login_by_url
+  ARIES_DATA_DIR=$PWD/aries-quickstart/bob aries whoami | grep -q 'signed in .*at keycloak' ||
+    fail "bob is not signed in at keycloak"
   ;;
 observe)
   curl -fsS "http://127.0.0.1:$grafana_port/api/health" >/dev/null || fail "Grafana does not answer"

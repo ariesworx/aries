@@ -38,6 +38,7 @@ login_dir=$etc/login
 pgpass=$etc/postgres/pgpass
 authorized=$etc/authorized_keys
 project_file=$etc/project
+user_file=$etc/user
 db_secret=/aries-db/password
 identity_secrets=/run/aries-identity/aries
 work=/work
@@ -78,7 +79,7 @@ identity_on() {
 check_settings() {
   [[ $user =~ $name_re ]] ||
     die "QUICKSTART_USER is '$user'" "use lowercase letters, digits, '.', '_' or '-', starting with a letter"
-  case $user in ariesd | import | ariesd-upgrade)
+  case $user in ariesd | import | ariesd-upgrade | ariesd-status)
     die "QUICKSTART_USER '$user' is a name the server keeps for itself" "choose another name" ;;
   esac
   [[ $https_port =~ ^[1-9][0-9]{0,4}$ ]] ||
@@ -115,13 +116,13 @@ make_tls() {
   fi
   local tmp
   tmp=$(mktemp -d)
-  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-384 -nodes -days 3650 -subj '/CN=Aries quickstart CA' \
+  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-384 -sha384 -nodes -days 3650 -subj '/CN=Aries quickstart CA' \
     -addext 'basicConstraints=critical,CA:TRUE' -addext 'keyUsage=critical,keyCertSign' \
     -keyout "$tmp/ca.key" -out "$tmp/ca.pem" 2>/dev/null || die "could not make the CA" "read openssl's error: docker compose run --rm setup"
   openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-384 -nodes -subj '/CN=localhost' \
     -keyout "$tmp/key.pem" -out "$tmp/req.pem" 2>/dev/null || die "could not make the certificate's key" "read openssl's error"
   printf 'subjectAltName=DNS:localhost,IP:127.0.0.1\nextendedKeyUsage=serverAuth\n' >"$tmp/ext"
-  openssl x509 -req -in "$tmp/req.pem" -CA "$tmp/ca.pem" -CAkey "$tmp/ca.key" -CAcreateserial -days 825 \
+  openssl x509 -req -in "$tmp/req.pem" -CA "$tmp/ca.pem" -CAkey "$tmp/ca.key" -CAcreateserial -sha384 -days 825 \
     -extfile "$tmp/ext" -out "$tmp/cert.pem" 2>/dev/null || die "could not sign the certificate" "read openssl's error"
   install -o root -g root -m 0600 "$tmp/ca.key" "$secret_dir/ca.key"
   install -o root -g root -m 0644 "$tmp/ca.pem" "$tls_dir/ca.pem"
@@ -213,9 +214,6 @@ write_config() {
     printf 'https:\n  listen: ":8443"\n  public_urls: [https://localhost:%s]\n  tls:\n    min_version: "1.3"\n    mode: files\n    files:\n      cert: %s/cert.pem\n      key: %s/key.pem\n' \
       "$https_port" "$tls_dir" "$tls_dir"
     printf 'telemetry:\n  principals_key: /var/lib/aries/telemetry/principals.key\n'
-    if observe_on; then
-      printf '  listen: 127.0.0.1:9464\n'
-    fi
     if identity_on; then
       local iss
       iss=$(kc_issuer)
@@ -263,7 +261,8 @@ Sign-in (the identity profile): invite bob, then sign him in at Keycloak,
 in a data directory of his own so that you stay $user.
 
   aries admin principal add bob --invite bob@example.com --provider keycloak
-  docker compose exec keycloak cat /opt/keycloak/data/aries/bob.pass; echo
+  docker compose --profile identity exec keycloak cat /opt/keycloak/data/aries/bob.pass; echo
+  mkdir -p -m 0700 aries-quickstart/bob
   ARIES_DATA_DIR="\$PWD/aries-quickstart/bob" aries login
   ARIES_DATA_DIR="\$PWD/aries-quickstart/bob" aries whoami
 
@@ -309,6 +308,15 @@ main() {
   if [[ ! -s $project_file ]]; then
     tr -d '\n' </proc/sys/kernel/random/uuid | install -o root -g root -m 0644 /dev/stdin "$project_file"
     log "the first project is $(cat "$project_file")"
+  fi
+  # The person's key and the admins follow the user of the first start:
+  # another name would be an admin with no key, and the first one's key
+  # an admin no more.
+  if [[ ! -s $user_file ]]; then
+    printf '%s\n' "$user" | install -o root -g root -m 0644 /dev/stdin "$user_file"
+  elif [[ $(cat "$user_file") != "$user" ]]; then
+    die "QUICKSTART_USER is '$user', and this quickstart was started as '$(cat "$user_file")'" \
+      "start with QUICKSTART_USER=$(cat "$user_file"), or remove everything (docker compose down -v) to start again as $user"
   fi
   install_pgpass
   make_tls

@@ -129,13 +129,11 @@ services:
     command: ["serve"]
     environment:
       # With QUICKSTART_OBSERVE=1, ariesd pushes metrics, traces and logs
-      # to the observe profile's collector, in this container's network.
-      OTEL_EXPORTER_OTLP_ENDPOINT: ${QUICKSTART_OBSERVE:+http://127.0.0.1:4318}
+      # to the observe profile's collector, by its name on the network.
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${QUICKSTART_OBSERVE:+http://observe:4318}
       OTEL_LOGS_EXPORTER: ${QUICKSTART_OBSERVE:+otlp}
     ports:
       - 127.0.0.1:${QUICKSTART_PORT:-8443}:8443
-      # Grafana, with the observe profile; nothing answers here without it.
-      - 127.0.0.1:${QUICKSTART_GRAFANA_PORT:-3000}:3000
     healthcheck:
       test: ["CMD", "/usr/local/bin/ariesd", "status"]
       start_period: 60s
@@ -180,16 +178,17 @@ services:
     restart: unless-stopped
 
   # Grafana's all-in-one OpenTelemetry image, with the observe profile
-  # and QUICKSTART_OBSERVE=1: a Collector, Prometheus, Tempo and Loki,
-  # and Grafana with deploy/observability's dashboards at
-  # http://127.0.0.1:3000, in the server's network namespace, where
-  # ariesd answers on loopback. Grafana lets anyone who reaches it in as
-  # an admin; it is published on 127.0.0.1 alone.
+  # and QUICKSTART_OBSERVE=1: a Collector, which ariesd pushes to by
+  # this service's name, Prometheus, Tempo and Loki, and Grafana with
+  # deploy/observability's dashboards at http://127.0.0.1:3000. Grafana
+  # lets anyone who reaches it in as an admin; it is published on
+  # 127.0.0.1 alone, and only with this profile.
   observe:
     profiles: [observe]
     # deploy/docker's digest
     image: grafana/otel-lgtm:0.43.0@sha256:6e5adca86c16a083ab3b0b64a2b023e0edf2ab4aafd2135482fabc2e0e443de2
-    network_mode: service:aries
+    ports:
+      - 127.0.0.1:${QUICKSTART_GRAFANA_PORT:-3000}:3000
     depends_on:
       aries:
         condition: service_started

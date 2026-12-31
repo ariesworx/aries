@@ -176,7 +176,7 @@ each are.
 
 **Someone deciding whether to adopt it**
 
-1. Try it on your own computer with Docker: the
+1. Try it on your own computer with Docker: from the next release, the
    [Quickstart](docs/quickstart.md) starts a server and prints what to
    run, with no keys or certificates to make by hand.
 2. [What adopting Aries means](#what-adopting-aries-means), above, then

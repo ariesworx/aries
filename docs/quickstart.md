@@ -23,7 +23,9 @@ the [deployment examples](deploy/README.md).
   which Compose you have.
 - **A terminal**: Terminal on macOS, any shell on Linux. On Windows, use
   a WSL terminal (Ubuntu, for example) with Docker Desktop's WSL
-  integration turned on.
+  integration turned on, and make the folder in your WSL home (`cd ~`
+  first), not under `/mnt/c`: a Windows folder cannot keep your key
+  private to you, and `aries` refuses a key others can read.
 - Ports **8443** free on your computer (and 8180 or 3000 for the
   optional extras below). [Settings](#settings) says how to use others.
 
@@ -126,7 +128,12 @@ docker compose --profile identity up -d --wait && cat aries-quickstart/next.txt
 password from Keycloak, and run `aries login` as him, in a data folder
 of his own so that you stay `alice`. A browser opens at Keycloak's
 sign-in page; sign in as `bob` with that password. Keycloak's own
-console is at <http://keycloak.localhost:8180/admin/>.
+console is at <http://keycloak.localhost:8180/admin/>, as the user
+`admin`, with the password Keycloak's first start generated:
+
+```sh
+docker compose --profile identity exec keycloak cat /opt/keycloak/data/aries/admin.pass; echo
+```
 
 ## See what the server is doing
 
@@ -163,7 +170,7 @@ Set these in front of the first `docker compose up`, as in
 
 | Variable | What it changes | Default |
 |---|---|---|
-| `QUICKSTART_USER` | Your principal's name. Set it before the first start | `alice` |
+| `QUICKSTART_USER` | Your principal's name. Set it before the first start: a later start refuses another name | `alice` |
 | `QUICKSTART_PORT` | The server's HTTPS port on `127.0.0.1` | `8443` |
 | `QUICKSTART_IDENTITY_PORT` | Keycloak's port, with the `identity` profile | `8180` |
 | `QUICKSTART_GRAFANA_PORT` | Grafana's port, with the `observe` profile | `3000` |
@@ -178,6 +185,7 @@ A port is set on every start, so give the same value each time.
 |---|---|
 | `required variable QUICKSTART_ARIESD is missing a value` | No release has published the image yet: [Before the first release](#before-the-first-release) |
 | `port is already allocated` | Something else uses that port: pick another with `QUICKSTART_PORT` (or the profile's variable) |
+| `QUICKSTART_USER is '…', and this quickstart was started as '…'` | Start with the first name, or start over (below) to use another |
 | `.aries.yaml is not the quickstart's` in `docker compose logs setup` | The folder already had a `.aries.yaml`: start the quickstart in a new, empty folder |
 | `docker compose up --wait` fails | `docker compose logs setup init aries` shows what the start did; each error ends with a `fix:` line |
 | `aries doctor` reports `FAIL mcp` and you use no agent | Expected: plain `doctor` checks an agent's setup too. `aries doctor --step clock` checks `aries` alone |
@@ -203,7 +211,7 @@ trying another build.
 
 For the curious, and for anyone changing it:
 
-- **Released images only**, each pinned by digest: the release's
+- **Released images only**, each pinned by digest once released: the release's
   `ariesd` ([Production ariesd image](deploy/ariesd-image.md)) and the
   official Postgres image, and with the profiles Keycloak and
   `grafana/otel-lgtm`, the same images the
