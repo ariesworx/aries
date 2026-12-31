@@ -244,14 +244,18 @@ JetStream may store an event of it after a later one; order by
 | `nats.url` | One NATS server: `tls://HOST:PORT`, `nats://HOST:PORT` or `HOST:PORT`; a cluster tells the relay of the others. A URL with a user or password is refused | required |
 | `nats.subject_prefix` | The subjects' first token: letters, digits, `_` and `-`, at most 64 bytes | `aries` |
 | `nats.jetstream` | Publish with JetStream and wait for every `PubAck` | `false` |
-| `nats.username_file`, `nats.password_file` | A user and its password, each a line in a file; set together | none |
+| `nats.username_file`, `nats.password_file` | A user and its password, each a line in a file; set together; over TLS only | none |
 | `nats.creds_file` | A user's credentials file (its JWT and seed), as `nsc` writes it | none |
 | `nats.nkey_file` | A user's NKey seed | none |
-| `nats.token_file` | A token, one line | none |
+| `nats.token_file` | A token, one line; over TLS only | none |
 | `nats.tls_ca_file` | A CA bundle for the server's certificate, in place of the system's roots | the system's |
 | `nats.tls_cert_file`, `nats.tls_key_file` | The relay's client certificate and key; set together | none |
 
-At most one of the four ways to sign in is set. Every file is named by
+At most one of the four ways to sign in is set. A password or a token
+is sent to the server as it is, so either is refused unless the
+connection is TLS: `nats.url` is `tls://`, or `nats.tls_ca_file` is
+set. A credentials file or an NKey signs the server's nonce and sends
+no secret, so either may go over `nats://`. Every file is named by
 its absolute path; those holding a secret (the user, password, token,
 credentials, seed and client key) must be the relay's user's alone,
 mode 0600, and the user, password and token are read once, at start.

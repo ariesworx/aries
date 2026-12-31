@@ -51,11 +51,18 @@ nats:
 	if cfg.NATS.token != "t0ken" {
 		t.Errorf("token %q, want t0ken", cfg.NATS.token)
 	}
+	// creds_file and nkey_file sign the server's nonce and send no
+	// secret, so plain NATS may carry them.
+	plain := base + "adapter: nats\nnats:\n  url: nats://nats.example.com:4222\n"
 	for _, k := range []string{"creds_file", "nkey_file"} {
 		f := secretFile(t, "-----BEGIN NATS USER JWT-----\nx\n------END NATS USER JWT------\n", 0o600)
-		if _, err := Parse([]byte(natsBase+"  "+k+": "+f+"\n"), t.TempDir()); err != nil {
-			t.Errorf("Parse with %s: %v", k, err)
+		if _, err := Parse([]byte(plain+"  "+k+": "+f+"\n"), t.TempDir()); err != nil {
+			t.Errorf("Parse with %s over nats://: %v", k, err)
 		}
+	}
+	// A token over nats:// with a CA of its own is TLS, so it is allowed.
+	if _, err := Parse([]byte(plain+"  token_file: "+token+"\n  tls_ca_file: "+ca+"\n"), t.TempDir()); err != nil {
+		t.Errorf("Parse with a token over nats:// and tls_ca_file: %v", err)
 	}
 }
 
@@ -84,6 +91,9 @@ func TestParseRefusesNATS(t *testing.T) {
 		{"relative ca", natsBase + "  tls_ca_file: ca.pem\n", "nats.tls_ca_file is not an absolute path"},
 		{"half client cert", natsBase + "  tls_cert_file: /etc/aries-relay/nats.crt\n", "tls_cert_file is set and tls_key_file is not"},
 		{"half client key", natsBase + "  tls_key_file: " + secret + "\n", "tls_key_file is set and tls_cert_file is not"},
+		{"password over plain nats", base + "adapter: nats\nnats:\n  url: nats://nats.example.com:4222\n  username_file: " + secret + "\n  password_file: " + secret + "\n", "a password or token over plain NATS"},
+		{"token over a bare host", base + "adapter: nats\nnats:\n  url: nats.example.com:4222\n  token_file: " + secret + "\n", "a password or token over plain NATS"},
+		{"token over plain nats with a client cert", base + "adapter: nats\nnats:\n  url: nats://nats.example.com:4222\n  token_file: " + secret + "\n  tls_cert_file: /etc/aries-relay/nats.crt\n  tls_key_file: " + secret + "\n", "a password or token over plain NATS"},
 		{"token two lines", natsBase + "  token_file: " + secretFile(t, "a\nb\n", 0o600) + "\n", "control character"},
 	}
 	if runtime.GOOS != "windows" {

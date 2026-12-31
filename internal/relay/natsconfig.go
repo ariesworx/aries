@@ -94,6 +94,13 @@ func (n *NATSConfig) check() error {
 	if methods > 1 {
 		return refuse("nats: more than one auth method is set", "keep one of username_file with password_file, creds_file, nkey_file and token_file")
 	}
+	// A password or a token goes to the server as it is, so only over
+	// TLS: a tls:// URL, or a CA of its own (the maintainer, 31 December
+	// 2026). creds_file and nkey_file sign the server's nonce and send no
+	// secret, so plain NATS may carry them.
+	if (n.UsernameFile != "" || n.TokenFile != "") && !strings.HasPrefix(n.URL, "tls://") && n.TLSCAFile == "" {
+		return refuse("nats: a password or token over plain NATS would cross the network as it is", "set nats.url to tls://HOST:PORT, or set nats.tls_ca_file, or sign in with creds_file or nkey_file")
+	}
 	if (n.TLSCertFile == "") != (n.TLSKeyFile == "") {
 		if n.TLSCertFile == "" {
 			return refuse("nats.tls_key_file is set and tls_cert_file is not", "set both nats.tls_cert_file and nats.tls_key_file, or neither")

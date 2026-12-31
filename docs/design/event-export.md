@@ -758,7 +758,10 @@ December 2026:
   `creds_file`, `nkey_file`, `token_file` (one method), `tls_ca_file`,
   `tls_cert_file` with `tls_key_file`. Every file is absolute, and those
   holding a secret are 0600; the user, password and token are read at
-  start. Left out of 614's: `buffer_size` (the relay has no queue; a
+  start. A password or a token is refused over plain NATS, unless
+  `nats.url` is `tls://` or `tls_ca_file` is set (the maintainer, 31
+  December 2026); `creds_file` and `nkey_file` sign the server's nonce,
+  send no secret, and may go over `nats://`. Left out of 614's: `buffer_size` (the relay has no queue; a
   page is at most `limits.page` messages), `publish_timeout` and
   `drain_timeout` (`limits.publish_timeout` bounds a page and the
   close), `include_arg_summaries` (§3.4) and the `ARIESD_NATS_*`
