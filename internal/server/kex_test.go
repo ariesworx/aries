@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/ariesworx/aries/internal/pqtls"
 )
 
 // login: key_exchange and events: key_exchange are read, hybrid by
@@ -67,7 +69,9 @@ func TestPeerTLS(t *testing.T) {
 	if n := strings.Count(b.String(), `"event":"tls.peer_classical"`); n != 1 {
 		t.Errorf("warned %d times; want once: %s", n, b.String())
 	}
-	for _, s := range []string{`"setting":"events"`, `"group":"CurveP256"`, "fix:", `"level":"WARN"`} {
+	// The log message is a string literal (internal/logs), so its date
+	// is held to pqtls.Removal here.
+	for _, s := range []string{`"setting":"events"`, `"group":"CurveP256"`, "fix:", `"level":"WARN"`, pqtls.Removal} {
 		if !strings.Contains(b.String(), s) {
 			t.Errorf("the warning lacks %s: %s", s, b.String())
 		}

@@ -175,11 +175,14 @@ func (a *authServer) verifyWorkload(ctx context.Context, subject, jkt string) (*
 			fmt.Sprintf("this server signs in no workload of issuer %s", safetext.Line(iss)))
 	}
 	c, err := p.Verify(ctx, subject, jkt)
+	var kexFix string
+	if errors.Is(err, oidc.ErrUnavailable) {
+		kexFix = peerKexFix(a.workload.KeyExchange, err)
+	}
 	switch {
-	case errors.Is(err, oidc.ErrUnavailable) && a.workload != nil && peerKexFix(a.workload.KeyExchange, err) != "":
-		fix := peerKexFix(a.workload.KeyExchange, err)
-		a.providerKexRefused(ctx, p.Name(), fix)
-		return p, nil, proto.Errf(proto.CodeUnavailable, fix,
+	case kexFix != "":
+		a.providerKexRefused(ctx, p.Name(), kexFix)
+		return p, nil, proto.Errf(proto.CodeUnavailable, kexFix,
 			fmt.Sprintf("the server could not check the token of %s: its TLS offers no post-quantum key exchange", p.Name()))
 	case errors.Is(err, oidc.ErrUnavailable):
 		a.workloadFailed(ctx, p, err)

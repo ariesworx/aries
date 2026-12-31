@@ -699,7 +699,7 @@ func (p *Sink) logKexRefused() {
 		return
 	}
 	p.lastFail = now
-	p.cfg.Log.Warn("events: the sink's target offers no post-quantum key exchange or no TLS 1.3, which events: key_exchange: hybrid, the default, refuses; fix: have the target's operator offer X25519MLKEM768 and TLS 1.3, or set events: key_exchange: any until a release by 31 March 2027 removes it (docs/server.md, Key exchange)",
+	p.cfg.Log.Warn("events: the sink's target refused the TLS handshake, probably for want of a post-quantum key exchange or TLS 1.3, which events: key_exchange requires unless it is any; fix: have the target's operator offer X25519MLKEM768 and TLS 1.3, or set events: key_exchange: any until a release by 31 March 2027 removes it (docs/server.md, Key exchange)",
 		"event", logs.EventsPostFailed, "status", 0, "result", PostError, logs.KeyReason, FailureTLS, "setting", "events", "key_exchange", pqtls.Hybrid)
 }
 

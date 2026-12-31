@@ -164,10 +164,25 @@ func Refused(err error) bool {
 		}
 		return false
 	}
-	for e := err; e != nil; e = errors.Unwrap(e) {
-		if strings.HasPrefix(e.Error(), "tls: server selected unsupported protocol version") {
-			return true
-		}
+	return versionRefused(err)
+}
+
+// versionRefused reports whether err, or an error it wraps, is
+// crypto/tls's own refusal of a server's older version. It walks the
+// whole tree: an error wrapped beside another with two %w verbs
+// unwraps to a list, which errors.Unwrap does not follow.
+func versionRefused(err error) bool {
+	if err == nil {
+		return false
+	}
+	if strings.HasPrefix(err.Error(), "tls: server selected unsupported protocol version") {
+		return true
+	}
+	switch e := err.(type) { //nolint:errorlint // the walk itself: each wrapped error is visited
+	case interface{ Unwrap() error }:
+		return versionRefused(e.Unwrap())
+	case interface{ Unwrap() []error }:
+		return slices.ContainsFunc(e.Unwrap(), versionRefused)
 	}
 	return false
 }

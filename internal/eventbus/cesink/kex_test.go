@@ -38,7 +38,9 @@ func TestHybridRefusesClassicalTarget(t *testing.T) {
 	if err := s.Close(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"event=events.post_failed", "events: key_exchange: any", "X25519MLKEM768", "setting=events"} {
+	// The message is a string literal (internal/logs), so its date is
+	// held to pqtls.Removal here.
+	for _, want := range []string{"event=events.post_failed", "events: key_exchange: any", "X25519MLKEM768", "setting=events", pqtls.Removal} {
 		if !strings.Contains(b.String(), want) {
 			t.Errorf("log %q does not say %q", b.String(), want)
 		}

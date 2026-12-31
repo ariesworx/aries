@@ -409,6 +409,13 @@ func (a *authServer) authorize(rw http.ResponseWriter, r *http.Request) {
 		a.mu.Lock()
 		a.held.takePending(up)
 		a.mu.Unlock()
+		// Discovery runs here at the first sign-in: a provider with no
+		// post-quantum hybrid is refused at this step, so it is told here.
+		if fix := peerKexFix(a.login.KeyExchange, err); fix != "" {
+			a.providerKexRefused(r.Context(), p.Name(), fix)
+			back("temporarily_unavailable", fmt.Sprintf("the provider %s's TLS offers no post-quantum key exchange or no TLS 1.3; tell the server's admin: %s", p.Name(), fix))
+			return
+		}
 		a.providerFailed(r.Context(), p, err)
 		back("temporarily_unavailable", fmt.Sprintf("the server cannot reach the provider %s; retry, and if it persists tell the server's admin", p.Name()))
 		return

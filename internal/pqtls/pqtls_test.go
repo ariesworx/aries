@@ -201,6 +201,12 @@ func TestRefused(t *testing.T) {
 		&net.OpError{Op: "remote error", Err: errors.New("tls: bad certificate")}:                      false,
 		fmt.Errorf("tls: %w", errors.New("tls: server selected unsupported protocol version 303")):     true,
 		errors.New("tls: failed to verify certificate: x509: certificate signed by unknown authority"): false,
+		// Wrapped twice with %w, as oidc wraps a fetch's error beside its
+		// own sentinel: errors.Unwrap returns nil for such an error, so
+		// the walk takes Unwrap() []error too.
+		fmt.Errorf("%w: %w", errors.New("unavailable"), fmt.Errorf("get: %w", errors.New("tls: server selected unsupported protocol version 303"))): true,
+		fmt.Errorf("%w: %w", errors.New("unavailable"), &net.OpError{Op: "remote error", Err: errors.New("tls: handshake failure")}):                true,
+		fmt.Errorf("%w: %w", errors.New("unavailable"), errors.New("dial tcp: connection refused")):                                                 false,
 	} {
 		if got := Refused(err); got != want {
 			t.Errorf("Refused(%v) = %v; want %v", err, got, want)
