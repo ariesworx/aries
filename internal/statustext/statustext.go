@@ -156,12 +156,23 @@ func transportsLine(tr proto.Transports) string {
 			if h.TLSClassical > 0 {
 				handshakes += fmt.Sprintf(" (%.1f%%)", 100*float64(h.TLSClassical)/float64(h.TLSHandshakes))
 			}
+			// The listener's key_exchange (pqc.md §5.3), from a server
+			// that sends it: under any, the classical handshakes above
+			// are the clients hybrid would refuse.
+			if h.KeyExchange != "" {
+				handshakes += ", key_exchange " + esc(h.KeyExchange)
+			}
 		}
 	}
 	if !tr.SSH.On {
 		return out + "; ssh off" + handshakes + "\n"
 	}
-	return out + "; ssh on, " + plural(int64(tr.SSH.Conns), "connection") + handshakes + "\n"
+	ssh := "; ssh on, " + plural(int64(tr.SSH.Conns), "connection")
+	if tr.Profile != "" {
+		// SSH has no ML-KEM-1024 exchange (pqc.md §5.0, PQ-0b).
+		ssh += ", which cannot meet crypto profile " + esc(tr.Profile)
+	}
+	return out + ssh + handshakes + "\n"
 }
 
 // keysFile says what the server last did with the file of keys it

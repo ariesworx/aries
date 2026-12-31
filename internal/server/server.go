@@ -111,6 +111,10 @@ type Config struct {
 	// value serves SSH; `ariesd serve` sets it unless transports: names
 	// ssh.
 	NoSSH bool
+	// CryptoProfile is crypto: profile:, nist or cnsa2, for the status
+	// report, which says while SSH is on that it cannot meet cnsa2
+	// (docs/design/pqc.md §5.0, PQ-0b). Empty is nist.
+	CryptoProfile string
 	// HTTPS, when set, is the HTTPS listener Serve serves beside the
 	// socket (transport.md §4). Nil opens none.
 	HTTPS *HTTPS

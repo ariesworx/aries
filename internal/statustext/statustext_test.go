@@ -294,6 +294,13 @@ func TestPrintTransports(t *testing.T) {
 			"transports: https on [::]:443 for https://aries.example.com (files), 0 connections; ssh on, 1 connection; 1 TLS handshake, 0 classical\n"},
 		{"ssh alone", proto.Transports{SSH: proto.SSHStatus{On: true}},
 			"transports: https off; ssh on, 0 connections\n"},
+		// key_exchange and crypto: profile (docs/design/pqc.md §5.3).
+		{"key_exchange any", proto.Transports{HTTPS: &proto.HTTPSStatus{Addr: "[::]:443", Mode: "files", URLs: []string{"https://aries.example.com"}, TLSHandshakes: 4, TLSClassical: 1, KeyExchange: "any"}},
+			"transports: https on [::]:443 for https://aries.example.com (files), 0 connections; ssh off; 4 TLS handshakes, 1 classical (25.0%), key_exchange any\n"},
+		{"cnsa2 with ssh on", proto.Transports{HTTPS: &proto.HTTPSStatus{Addr: "[::]:443", Mode: "files", URLs: []string{"https://aries.example.com"}, KeyExchange: "hybrid"}, SSH: proto.SSHStatus{On: true}, Profile: "cnsa2"},
+			"transports: https on [::]:443 for https://aries.example.com (files), 0 connections; ssh on, 0 connections, which cannot meet crypto profile cnsa2; 0 TLS handshakes, 0 classical, key_exchange hybrid\n"},
+		{"cnsa2 with ssh off", proto.Transports{SSH: proto.SSHStatus{}, Profile: "cnsa2"},
+			"transports: https off; ssh off\n"},
 		{"a name from the server is escaped", proto.Transports{HTTPS: &proto.HTTPSStatus{Addr: ":443", Mode: "acme\nfix: run this", URLs: []string{"https://x"}}},
 			"transports: https on :443 for https://x (acme\\nfix: run this), 0 connections; ssh off; 0 TLS handshakes, 0 classical\n"},
 	}

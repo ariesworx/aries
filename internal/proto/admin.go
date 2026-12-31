@@ -651,6 +651,9 @@ type ProviderStatus struct {
 type Transports struct {
 	HTTPS *HTTPSStatus `json:"https,omitempty"`
 	SSH   SSHStatus    `json:"ssh"`
+	// Profile is crypto: profile: when it is not nist, the default:
+	// cnsa2, which SSH cannot meet (docs/design/pqc.md §5.0).
+	Profile string `json:"profile,omitempty"`
 }
 
 // HTTPSStatus is the HTTPS listener: the address it listens on, its TLS
@@ -668,6 +671,9 @@ type HTTPSStatus struct {
 	Conns         int        `json:"conns"`
 	TLSHandshakes int64      `json:"tls_handshakes,omitempty"`
 	TLSClassical  int64      `json:"tls_classical,omitempty"`
+	// KeyExchange is the listener's key_exchange, any or hybrid (pqc.md
+	// §5.3); empty behind a proxy, and from a server older than it.
+	KeyExchange string `json:"key_exchange,omitempty"`
 }
 
 // SSHStatus is SSH: whether the daemon serves the bridge, and how many

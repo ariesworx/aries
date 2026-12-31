@@ -9,6 +9,7 @@ import (
 
 	"github.com/ariesworx/aries/internal/logs"
 	"github.com/ariesworx/aries/internal/oidc"
+	"github.com/ariesworx/aries/internal/pqtls"
 	"github.com/ariesworx/aries/internal/proto"
 	"github.com/ariesworx/aries/internal/store"
 )
@@ -230,8 +231,11 @@ func providerStatus(st oidc.Status) proto.ProviderStatus {
 func (s *Server) transportsStatus() *proto.Transports {
 	by := s.connsBy()
 	out := &proto.Transports{SSH: proto.SSHStatus{On: !s.cfg.NoSSH, Conns: by[TransportSSH]}}
+	if s.cfg.CryptoProfile != "" && s.cfg.CryptoProfile != pqtls.NIST {
+		out.Profile = s.cfg.CryptoProfile
+	}
 	if h := s.cfg.HTTPS; h != nil {
-		out.HTTPS = &proto.HTTPSStatus{Addr: h.Listener.Addr().String(), Mode: h.Mode, URLs: h.URLs, Conns: by[TransportHTTPS]}
+		out.HTTPS = &proto.HTTPSStatus{Addr: h.Listener.Addr().String(), Mode: h.Mode, URLs: h.URLs, Conns: by[TransportHTTPS], KeyExchange: h.KeyExchange}
 		classical := s.tlsGroups.classical.Load()
 		out.HTTPS.TLSHandshakes, out.HTTPS.TLSClassical = s.tlsGroups.hybrid.Load()+classical, classical
 		if h.NotAfter != nil {

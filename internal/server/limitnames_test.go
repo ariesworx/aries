@@ -227,7 +227,8 @@ func TestSettingsTable(t *testing.T) {
 			t.Errorf("docs/server.md, Settings: no row for the key %s", k)
 		}
 	}
-	for prefix, typ := range map[string]reflect.Type{"telemetry": reflect.TypeFor[TelemetrySettings](), "events": reflect.TypeFor[EventsSettings]()} {
+	for prefix, typ := range map[string]reflect.Type{"telemetry": reflect.TypeFor[TelemetrySettings](), "events": reflect.TypeFor[EventsSettings](),
+		"crypto": reflect.TypeFor[CryptoSettings]()} {
 		for _, k := range yamlKeys(typ) {
 			known[prefix+"."+k] = true
 			if !rows[prefix+"."+k] {
@@ -240,6 +241,11 @@ func TestSettingsTable(t *testing.T) {
 	}
 	for _, k := range yamlKeys(reflect.TypeFor[HTTPSSettings]()) {
 		known["https."+k] = true
+	}
+	// https: tls:'s own keys may have rows of their own, as
+	// key_exchange has (docs/design/pqc.md §5.3).
+	for _, k := range yamlKeys(reflect.TypeFor[TLSSettings]()) {
+		known["https.tls."+k] = true
 	}
 	for r := range rows {
 		if !known[r] {

@@ -23,6 +23,10 @@ import (
 // the module sets must name one of them.
 var hybridGroups = []string{"X25519MLKEM768", "SecP256r1MLKEM768", "SecP384r1MLKEM1024"}
 
+// pqtlsFile is the one file that sets CurvePreferences from lists of
+// its own (TestHybridKeyExchangeHeld).
+const pqtlsFile = "../internal/pqtls/pqtls.go"
+
 // hybridDebug are the GODEBUG settings that turn the hybrids off, or
 // bring back RSA key exchange.
 var hybridDebug = regexp.MustCompile(`\b(tlsmlkem|tlssecpmlkem|tlskex)\s*=`)
@@ -75,7 +79,11 @@ func TestHybridKeyExchangeHeld(t *testing.T) {
 				t.Errorf("%s:%d: %s turns off Go's hybrid key exchange (docs/design/pqc.md §5.2)", f, i+1, line)
 			}
 		}
-		if !strings.HasSuffix(f, "_test.go") {
+		// internal/pqtls sets CurvePreferences from its own lists of
+		// post-quantum groups, by a key_exchange: setting (P2,
+		// docs/design/pqc.md §5.3); its tests hold each policy's groups,
+		// and every other file is held here.
+		if !strings.HasSuffix(f, "_test.go") && filepath.ToSlash(f) != pqtlsFile {
 			checkCurves(t, fset, f, src)
 		}
 	}

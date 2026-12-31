@@ -241,7 +241,7 @@ func handshake(t *testing.T, scfg, ccfg *tls.Config) (tls.CurveID, error) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer ln.Close()
+	defer func() { _ = ln.Close() }()
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	var wg sync.WaitGroup
@@ -260,7 +260,7 @@ func handshake(t *testing.T, scfg, ccfg *tls.Config) (tls.CurveID, error) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer b.Close()
+	defer func() { _ = b.Close() }()
 	c := tls.Client(b, ccfg)
 	err = c.HandshakeContext(ctx)
 	id := c.ConnectionState().CurveID

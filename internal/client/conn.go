@@ -392,6 +392,9 @@ func (c *Conn) KeyExchange() string { return c.keyExchange }
 // elliptic curve: TLS's groups and SSH's exchange.
 var hybridExchanges = []string{
 	tls.X25519MLKEM768.String(), tls.SecP256r1MLKEM768.String(), tls.SecP384r1MLKEM1024.String(),
+	// ML-KEM-1024 alone, which crypto: profile: cnsa2 allows (pqc.md
+	// §5.0, PQ-1): post-quantum, though no hybrid.
+	tls.MLKEM1024.String(),
 	ssh.KeyExchangeMLKEM768X25519,
 }
 

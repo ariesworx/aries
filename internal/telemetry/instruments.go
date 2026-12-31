@@ -204,20 +204,23 @@ const (
 )
 
 // The key exchanges a TLS handshake negotiates (KeyGroup): the hybrids
-// of ML-KEM with an elliptic curve, then the classical curves, each
-// named as in TLS's registry. Group maps crypto/tls's name to one.
+// of ML-KEM with an elliptic curve, ML-KEM-1024 alone (which crypto:
+// profile: cnsa2 allows, docs/design/pqc.md §5.0), then the classical
+// curves, each named as in TLS's registry. Group maps crypto/tls's
+// name to one.
 const (
 	GroupX25519MLKEM768     = "x25519mlkem768"
 	GroupSecP256r1MLKEM768  = "secp256r1mlkem768"
 	GroupSecP384r1MLKEM1024 = "secp384r1mlkem1024"
+	GroupMLKEM1024          = "mlkem1024"
 	GroupX25519             = "x25519"
 	GroupSecP256r1          = "secp256r1"
 	GroupSecP384r1          = "secp384r1"
 	GroupSecP521r1          = "secp521r1"
 )
 
-// groups are KeyGroup's values, the hybrids first.
-var groups = []string{GroupX25519MLKEM768, GroupSecP256r1MLKEM768, GroupSecP384r1MLKEM1024,
+// groups are KeyGroup's values, the post-quantum ones first.
+var groups = []string{GroupX25519MLKEM768, GroupSecP256r1MLKEM768, GroupSecP384r1MLKEM1024, GroupMLKEM1024,
 	GroupX25519, GroupSecP256r1, GroupSecP384r1, GroupSecP521r1}
 
 // Group is the value of KeyGroup for a group as crypto/tls's CurveID
@@ -230,6 +233,8 @@ func Group(name string) string {
 		return GroupSecP256r1MLKEM768
 	case "SecP384r1MLKEM1024":
 		return GroupSecP384r1MLKEM1024
+	case "MLKEM1024":
+		return GroupMLKEM1024
 	case "X25519":
 		return GroupX25519
 	case "CurveP256":
@@ -242,9 +247,10 @@ func Group(name string) string {
 	return Other
 }
 
-// HybridGroup reports whether g, a value of KeyGroup, is a hybrid.
+// HybridGroup reports whether g, a value of KeyGroup, is post-quantum:
+// a hybrid, or ML-KEM-1024 alone.
 func HybridGroup(g string) bool {
-	return g == GroupX25519MLKEM768 || g == GroupSecP256r1MLKEM768 || g == GroupSecP384r1MLKEM1024
+	return g == GroupX25519MLKEM768 || g == GroupSecP256r1MLKEM768 || g == GroupSecP384r1MLKEM1024 || g == GroupMLKEM1024
 }
 
 // The issue types and statuses of the work instruments' attributes: the

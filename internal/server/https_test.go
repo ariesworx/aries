@@ -464,7 +464,7 @@ func TestHTTPSRefusesACMEChallengeRequests(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer func() { _ = c.Close() }()
 	if p := c.ConnectionState().NegotiatedProtocol; p != ACMEChallengeProto {
 		t.Fatalf("negotiated %q; want %s", p, ACMEChallengeProto)
 	}
