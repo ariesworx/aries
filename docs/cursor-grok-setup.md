@@ -6,7 +6,8 @@ Grok Build environment the principal, the key and the MCP server. What
 the wrapper does, and the key's fingerprint, are in
 [Agents in Cursor and Grok cloud sessions](agents.md#agents-in-cursor-and-grok-cloud-sessions).
 Names in the commands (`alice`, `alice-cloud-worker`) are examples.
-Every cloud harness uses the principal `alice-cloud-worker`. This
+In this example every cloud harness uses the principal
+`alice-cloud-worker`. This
 environment has its own key on that principal. Claude Code, Gemini CLI
 and Codex each get a key of their own.
 
@@ -147,7 +148,7 @@ Cloud agents do not run `sessionStart`. The rule in
 [`.cursor/rules/aries.mdc`](../.cursor/rules/aries.mdc) tells the agent
 to call `prime`. [`.cursor/hooks.json`](../.cursor/hooks.json) registers
 `sessionStart` (`aries prime --hook=cursor`) and no other hook. The
-pinned client, v0.11.0, accepts that flag.
+image pins v0.11.0, which accepts that flag.
 
 The guard adapter is built. `aries guard --hook=cursor` reads Cursor's
 payloads and answers with the same policy as Claude Code's guard, and

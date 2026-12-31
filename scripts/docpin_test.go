@@ -28,8 +28,9 @@ func TestDocsNameThePinnedRelease(t *testing.T) {
 	}
 	pinned := m[1]
 	// "pins v0.11.0", "pins, v0.11.0", "now pins v0.11.0", "pin is
-	// still v0.11.0", "the release the script pins, v0.11.0".
-	present := regexp.MustCompile(`\b(?:pins,?|pin is(?: still)?)\s+(v\d+\.\d+\.\d+)`)
+	// still v0.11.0", "the release the script pins, v0.11.0", "the
+	// pinned client, v0.11.0", "install runs v0.11.0".
+	present := regexp.MustCompile(`\b(?:pins,?|pin is(?: still)?|pinned client,?|install(?:s)? runs)\s+(v\d+\.\d+\.\d+)`)
 	seen := 0
 	for _, path := range pinGuides {
 		text := strings.Join(strings.Fields(read(t, path)), " ")

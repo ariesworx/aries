@@ -449,8 +449,8 @@ What it does, and what it does not:
   first push of the branch has no commit before it, which GitHub sends
   as forty zeros: `aries land` then reads HEAD alone.
 - **From the session `ci`.** Where `CI=true` and no agent harness names
-  a session, `aries land` reports from the session `ci`, which only a
-  sign-in of scope `ci` (or `cli`) may take; on a person's machine it reports from
+  a session, `aries land` reports from the session `ci`, which a
+  sign-in needs scope `ci` or `cli` to take; on a person's machine it reports from
   the session `cli`, as before. The events name `ci-landed`.
 - **A second report changes nothing.** A pass of a gate already passed
   is a no-op, so this job, a person's `aries land`, the `post-merge`

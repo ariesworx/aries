@@ -983,8 +983,9 @@ in one line, and in a repository that uses the guard, one with
 `.aries/guard.yaml` or an `.aries.yaml`, it denies every shell command,
 with the fix, and applies the built-in denies to the file tools; in a
 repository that uses neither, it applies the built-in denies. When it
-cannot read its input there, it cannot tell the tool, so it denies the
-call whatever it is. So a
+cannot read its input, it cannot tell the tool: in a repository that
+uses the guard it denies the call whatever it is, and in one that uses
+neither it decides nothing and says so. So a
 `.aries/guard.yaml` on the default branch that does not load refuses
 every shell command of every Desktop session in that repository until
 it is fixed there. `prime --hook` says at the session's start when the
@@ -2017,7 +2018,7 @@ so does a change to this section.
   `ARIES_PRIVATE_KEY`, its text or the base64 of its text, which
   `aries` reads directly, with no file and no step that writes one
   ([A key in the environment](#a-key-in-the-environment-with-no-file)).
-  The image this repository's cloud agents install runs v0.11.0, the
+  The image this repository's cloud agents install pins v0.11.0, the
   first release that reads that variable, and the shared wrapper
   exports the key there and writes no key file
   ([Agents in Cursor and Grok cloud sessions](#agents-in-cursor-and-grok-cloud-sessions)).
