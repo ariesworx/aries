@@ -149,7 +149,7 @@ Its steps, and the sections of this guide each one follows:
 | 4 | Install ariesd | [3. Install ariesd](#3-install-ariesd), by `install.sh`, which checks the signature and the checksum; and `aries` in `/usr/local/bin` |
 | 5 | Write the config file | [4. Write the config file](#4-write-the-config-file), [Opt in](#opt-in) step 1: the control schema, and the profile's `transports:` and `https:` ([The HTTPS listener](#the-https-listener)). It then signs in to the database as ariesd will, and checks its version and `max_connections`. On a rerun it leaves the file as it is, and says what to set when the options serve other transports |
 | 6 | Set up TLS | [Certificates](#certificates): the files of `--cert` and `--key`, or ACME's cache; behind a proxy, nothing ([Behind a proxy](#behind-a-proxy)). Skipped with `ssh-only` |
-| 7 | Run ariesd under systemd | [5. Run ariesd under systemd](#5-run-ariesd-under-systemd), with the directory of the key for principals' stand-ins and its drop-in; the drop-ins of [Certificates](#certificates) for a port below 1024 and for ACME; with SSH, [Keys from the store](#keys-from-the-store) step 1. It lets the HTTPS port through `ufw` when `ufw` is active, and says so |
+| 7 | Run ariesd under systemd | [5. Run ariesd under systemd](#5-run-ariesd-under-systemd), with the directory of the key for principals' stand-ins and its drop-in; the drop-ins of [Certificates](#certificates) for a port below 1024 and for ACME; with SSH, [Keys from the store](#keys-from-the-store) step 1. It lets the HTTPS port through `ufw` when `ufw` is active, except behind a proxy, and says so |
 | 8 | Let the first admin in | With SSH, [6. Let the first principal in](#6-let-the-first-principal-in); without, the line in `/etc/aries/admin.keys` ([SSH on and off](#ssh-on-and-off)) |
 | 9 | Have sshd read the keys file | With SSH, [Keys from the store](#keys-from-the-store) step 2, and step 6's drop-in; skipped without ([SSH on and off](#ssh-on-and-off)) |
 | 10 | Confine ariesd with AppArmor | [Confine ariesd with AppArmor](#confine-ariesd-with-apparmor), with `--apparmor` |
@@ -840,20 +840,20 @@ restored from a snapshot; a provider's time service.
 HTTPS is the transport a fresh server serves; SSH is a second one, off
 until an operator turns it on ([SSH on and off](#ssh-on-and-off);
 design: [transport.md](design/transport.md)). The listener is part of
-`ariesd serve`, beside its unix socket. It serves these paths, and with `login:` providers those of
+`ariesd serve`, beside its unix socket. It serves these paths, and with `login:` or `workload:` providers those of
 [Sign-in](#sign-in), and answers 404 for every other:
 
 | Path | Serves |
 |---|---|
-| `GET /.well-known/aries` | What a client may know before it signs in: the server's version, the transports on, how one signs in (`key`, and `signin` with providers) and the providers' names. No principal and no secret |
+| `GET /.well-known/aries` | What a client may know before it signs in: the server's version, the transports on, how one signs in (`key`, `signin` with `login:` providers, `workload` with `workload:` providers), each login provider's name and kind, and each workload provider's name, kind, audience and whether that audience is bound to the job's key. No principal and no secret |
 | `GET /v1/connect` | A WebSocket that carries the same frames `aries` sends over SSH. Nothing on it reaches the protocol until a sign-in's token with its key's proof, or a key the server knows, has proved itself |
 
 The loopback listener's paths (`/metrics`, `/healthz`, `/readyz`), the
 status socket and the unix socket the SSH bridge connects to stay where
 they were; none is served over HTTPS. Every response says to use HTTPS
 alone (`Strict-Transport-Security`), HTTP/2 is offered for everything
-but the WebSocket, which is HTTP/1.1's, and a request from a browser's
-page (one that says its `Origin`) is refused.
+but the WebSocket, which is HTTP/1.1's, and an upgrade on `/v1/connect`
+from a browser's page (one that says its `Origin`) is refused, 403.
 
 ```yaml
 transports: [https]                 # the default; [https, ssh] or [ssh]
@@ -985,7 +985,7 @@ login:
     - name: entra
       kind: entra
       authority: https://login.microsoftonline.com   # the tenant's cloud's sign-in host: required, no default
-      tenant: 00000000-0000-4000-8000-000000000000   # the tenant's id; common and organizations are refused
+      tenant: 00000000-0000-4000-8000-000000000000   # the tenant's id; common, organizations and consumers are refused
       token_version: 2            # what the app registration issues
       client_id: 00000000-0000-4000-8000-000000000000
       client_secret_file: /etc/aries/login/entra-secret
@@ -1072,7 +1072,8 @@ login:
   9449): presented without a proof by that key it is refused, so a token
   copied off the machine is useless. It lasts `token_lifetime` and
   nothing renews it (decision 58): the next day, `aries login` again. A
-  sign-in's scopes are `cli` and `mcp`, or `mcp` alone; an op is checked
+  sign-in's scopes are those `aries login` asks for, `cli` and `mcp`; a
+  client may ask for either alone. An op is checked
   against them at dispatch, and the session `cli` needs `cli` ([Scopes](#scopes)).
 - **When a sign-in ends**: at its end, at `aries logout`, when an admin
   ends it (`aries admin signin end ID`), when the identity it was made
@@ -1296,8 +1297,8 @@ since a token goes to the provider its issuer names.
 | Scope | Allows |
 |---|---|
 | `cli` | Every op the principal's role allows, the session `cli` among them: admin ops, deciding a gate, locks |
-| `mcp` | The ops behind the MCP tools: never an admin op, never deciding a gate, never a lock, never the session `cli` |
-| `ci` | A member's ops from a CI job, and reporting a ci gate's check from the session `ci`; never a waive or an admin op. Issued by a workload's token exchange ([Service principals](#service-principals)) |
+| `mcp` | The ops behind the MCP tools: never an admin op, never deciding a gate, never a lock, never the event log, hours, prices or plans, never the session `cli` |
+| `ci` | A member's ops from a CI job, and reporting or rearming a ci gate's check from the session `ci`, locks around a deploy, logging and reading hours, reading prices and plans, and the event log read by seq (`aries-relay`, Sextant); never a waive, a brief, resolving a conflict, setting prices, plans or the workflow, or an admin op. Issued by a workload's token exchange ([Service principals](#service-principals)) |
 
 `aries login` asks for `cli mcp`. A connection that proved a key is held
 to its principal's role alone, as over SSH.
@@ -1651,9 +1652,13 @@ is the sponsor: a person, not the agent itself and not another agent or
 a service. An admin adds it and a key for it. The agent cannot.
 
 ```sh
-aries admin principal add worker --kind agent --owner alice --pubkey /path/to/worker.pub
+aries admin principal add worker --kind agent --owner alice
 aries admin key add worker /path/to/worker.pub --expires 30d
 ```
+
+`principal add` takes a key but not an end, and adding the same key
+again with an end is refused, `exists`; so give an agent's key with
+`key add --expires`.
 
 Point the agent's `key:` in `.aries.yaml`, or `ARIES_KEY_FILE`, at that
 key's private half. The person's own key stays on the person's account.
@@ -1663,10 +1668,10 @@ one is the rotation: nobody changes their own keys, so the sponsor or
 another admin does it.
 
 The server refuses an agent every human gate — pass, waive and rearm —
-`start --force`, and every ci-gate report, whatever session the client
-sends, `cli` included. It refuses a service a human gate and
-`start --force` the same way. A service still reports a ci gate it is
-named on. A person passes a human gate from the session `cli`, as
+`start --force`, `aries away`, `workflow set`, `aries resolve` and every
+ci-gate report, whatever session the client sends, `cli` included. It
+refuses a service the same way, but for the ci-gate report: a service
+still reports a ci gate it is named on. A person passes a human gate from the session `cli`, as
 before.
 
 An agent that authenticates with a person's key is that person. The
@@ -2638,6 +2643,7 @@ for a database that does not answer
 ```text
 ariesd v0.5.0, up 3d 4h
 stores 2 of 64, connections 14 of 1024
+transports: https on :443 for https://aries.example.com (files, certificate ends 2027-01-13), 12 connections; ssh on, 2 connections
 keys file /var/lib/aries/.ssh/aries_keys: 31 keys, written 2026-10-11 09:12 UTC
 ariesd's memory 42 MiB in use, 78 MiB from the system; 112 goroutines
 postgres 18.6: connections 14 of 100, 9 in this database; ariesd's pool 2 in use of 5 held, at most 32, waited for 0 times
@@ -2648,11 +2654,13 @@ PROJECT  STATE     STORE   SIZE      CONNS  BY HAND  SESSIONS  WRITES/MIN  P50  
 acme     active    open    21.3 MiB  9      2        14        212         4.2ms  31ms   2026-10-11 09:30 UTC
 web      active    open    9.3 MiB   5      0        6         40          3.9ms  18ms   2026-10-11 09:29 UTC
 old      archived  closed  600 KiB   0      -        -         -           -      -      -
+BY HAND: connections sshd let in by the server's hand-maintained authorized_keys file, not by a key from the store; `aries admin key remove` does not close them
 ```
 
 | Figure | What it is |
 |---|---|
 | stores, connections | How many are open, beside the limit that caps each (`open_stores_per_server`, `conns_per_server`) |
+| `transports:` | Each transport, on or off, with its connections; for HTTPS its address, URLs, TLS mode and the certificate's end ([The HTTPS listener](#the-https-listener)) |
 | keys file | The file ariesd writes for sshd ([Keys from the store](#keys-from-the-store)): its path, how many keys ariesd last put in it, and when it was last written. `THE LAST WRITE FAILED` means sshd may be reading an older list than the control store holds; ariesd's log says why |
 | `clock:` | Shown once the clock has been set while ariesd ran: how many times, in which direction, and the last step's size and time. Each is a `clock stepped` line in the log ([The server's clock](#the-servers-clock)) |
 | `CLOCK BEHIND HISTORY` | The clock is behind the latest event of the database named, by how much and since when. ariesd's time runs on from the history at half speed until the clock has caught up. With `clock_behind: stop` it adds that ariesd will not start again until the clock is corrected: check `timedatectl` on the server before any restart |
@@ -2691,6 +2699,7 @@ PROJECT  STATE   STORE  CONNS  BY HAND  SESSIONS  WRITES/MIN  P50    P99   LAST 
 acme     active  open   9      2        unknown   0           4.2ms  31ms  2026-10-11 09:30 UTC
 web      active  open   5      0        unknown   0           3.9ms  18ms  2026-10-11 09:29 UTC
 sessions: unknown for 2 projects (database did not answer in 2s); the rest is what ariesd holds in memory. Check Postgres on the server (docs/server.md, Troubleshooting)
+BY HAND: connections sshd let in by the server's hand-maintained authorized_keys file, not by a key from the store; `aries admin key remove` does not close them
 ```
 
 - **Everything else is still there**, since ariesd holds it in memory:
@@ -2914,7 +2923,7 @@ A flat-rate plan (a subscription paid per seat a month) costs the same
 whatever its tokens would cost at list price. `aries cost` shows each
 group's share of the plans' fees as its **amortized cost**, beside the
 list-price equivalent, once an admin records the plans with `aries admin
-plans set`. For example, with an invented plan:
+plan set`. For example, with an invented plan:
 
 ```sh
 aries admin plan set team --from 2026-09 --fee 25 --seats 3 \

@@ -257,7 +257,7 @@ func TestSettingsTable(t *testing.T) {
 		if strings.HasSuffix(f, "_test.go") {
 			continue
 		}
-		src, err := os.ReadFile(f)
+		src, err := os.ReadFile(f) //nolint:gosec // a source file of this package, from Glob
 		if err != nil {
 			t.Fatal(err)
 		}
