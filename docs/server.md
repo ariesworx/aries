@@ -3546,9 +3546,9 @@ as a user that owns its own binary, its config file and its
 | Profile | Runs | May |
 |---|---|---|
 | `ariesd-stdio`, with SSH on | `ariesd stdio`, `ariesd status`, and anything else run from the binary's path with no profile asked for | Read the config file and connect to the daemon's socket. No network, no other file, no program |
-| `ariesd-default`, with SSH off | `ariesd status`, `control init`, `control new-epoch`, `import-bd`, `export-bd`, `export`, `upgrade`, and anything else run from the binary's path with no profile asked for | The operator's rules, below, so a command run without `aa-exec` is confined as one run with it |
+| `ariesd-default`, with SSH off | `ariesd status`, `control init`, `control invite`, `control new-epoch`, `import-bd`, `export-bd`, `export`, `upgrade`, and anything else run from the binary's path with no profile asked for | The operator's rules, below, so a command run without `aa-exec` is confined as one run with it |
 | `ariesd-serve` | `ariesd serve`, because the unit asks for it | Read the config file, listen on the socket, reach Postgres by its unix socket or over TCP and read the database's client files in `/etc/aries/postgres`, write the keys file and read `authorized_keys`; resolve names and read the machine's certificate authorities, for a managed Postgres or a hosted backend; listen on the loopback port for metrics and health, post metrics and traces to a collector, make and read the key of the stand-ins its journal and traces name people by, write to systemd's notify socket ([Observability](#observability)), and with `events.url` set read its header and CA files in `/etc/aries/events` and POST to the target ([Event export](#event-export)). No program |
-| `ariesd-admin` | `control init`, `control new-epoch`, `import-bd`, `export-bd`, `export`, `upgrade` and `status --schema`, when the operator asks for it with `aa-exec` | Open the store as the daemon does, read and write files in the top of `/var/lib/aries`, read `authorized_keys`, reach the network, replace the binary in `/opt/aries/bin` and run it, and run `sudo` |
+| `ariesd-admin` | `control init`, `control invite`, `control new-epoch`, `import-bd`, `export-bd`, `export`, `upgrade` and `status --schema`, when the operator asks for it with `aa-exec` | Open the store as the daemon does, read and write files in the top of `/var/lib/aries`, read `authorized_keys`, reach the network, replace the binary in `/opt/aries/bin` and run it, and run `sudo` |
 
 AppArmor picks a profile by the program's path and never by its
 arguments, so one path can carry one profile by itself. With SSH on it
@@ -4742,7 +4742,7 @@ Environment=OTEL_LOGS_EXPORTER=otlp
 
 It is off unless asked for, unlike metrics and traces, because
 OpenTelemetry's log exporter for Go is not yet declared stable upstream
-(version 0.23), and most servers already ship their journal.
+(a v0 module), and most servers already ship their journal.
 
 A record leaves the machine, so it carries less than the line does, by
 the rule of [Traces](#traces):
@@ -4820,8 +4820,8 @@ ending a span change memory only; exports run on their own goroutines.
 
 ### A collector, alert rules and a dashboard
 
-[deploy/observability](../deploy/observability) holds four files to
-start from. **They are examples that are tested, not a product:** tests
+[deploy/observability](../deploy/observability) holds the files below
+to start from. **They are examples that are tested, not a product:** tests
 hold every metric, label and value they name to what ariesd has, and
 the [Docker test server](deploy/docker.md#telemetry) runs them against a
 real ariesd, Postgres, OpenTelemetry Collector and Prometheus. Nothing in
@@ -4836,7 +4836,7 @@ them names a vendor.
 | `dashboard-requests.json` | Requests by op: traffic, latency, refusals and failures by code, by project, handshakes, and write latency by project |
 | `dashboard-work.json` | The work: issues in progress, open and blocked by project, closes a day, the mean and 50th and 90th percentile of start to close by type over the dashboard's window, and tokens by model, which read `(other)` until the server has prices |
 | `dashboard-traces-logs.json` | Traces and logs, for a Grafana with Tempo and Loki: recent and slow traces, log events by name, warnings and errors, and the audit stream |
-| `grafana-dashboards.yaml` | Grafana's provisioning of the three, as the Docker test server's `observe` profile loads them |
+| `grafana-dashboards.yaml` | Grafana's provisioning of the dashboards, as the Docker test server's `observe` profile loads them |
 
 **Wire a collector.** It runs on the server itself: ariesd's listener
 answers on loopback only and has no authentication, and ariesd pushes to
@@ -4946,8 +4946,8 @@ against your server's own history.
   to the rules' sums.
 
 **The dashboards** are imported into Grafana as they are and ask which
-data source to read: Prometheus for the first two, Tempo and Loki for
-the third. No test loads them into Grafana: tests
+data source to read: Prometheus for the first three, Tempo and Loki for
+`dashboard-traces-logs.json`. No test loads them into Grafana: tests
 check their Prometheus queries, as they do the rules', and the test server runs each
 query against a real Prometheus.
 
@@ -5285,7 +5285,7 @@ sudo -u aries -H sh -c 'cd /var/lib/aries && ariesd upgrade'
    `upgrade --check` downloads and stages the release as well, to report
    on a line starting `migrations:` what step 3 would find: none to run,
    or how many and, for each schema with any, their numbers and names,
-   such as `project web (schema project_web): 0005_briefs`. It takes no
+   such as `project web (schema project_web): 0005_agent_clients`. It takes no
    dump.
 
    `upgrade --check` then asks the staged release which protocols it
@@ -6067,14 +6067,23 @@ outside it.
 
 | Command | Does |
 |---|---|
-| `serve` | Run the daemon. Flags: `--config`, `--dsn`, `--socket`, `--project`, `--prefix`, `--log-level`, `--log-format`, `--dev`, `--allow-unsafe-account`, and `--accept-clock-behind TIME`, which starts once although the clock is behind a history no later than TIME ([The server's clock](#the-servers-clock)). Exits 75 when it refuses to start for the clock, and 1 for any other failure |
-| `stdio --principal NAME [--key FINGERPRINT]` | The sshd forced command: bridge one SSH session to the daemon. `--key` is written by ariesd, into each line of its keys file, never by hand: it names the key that signed in, so ariesd refuses the session unless the control store holds that key for NAME, and closes it when the key is removed |
-| `control init --name NAME [--authorized-keys FILE]` | Once, after setting `control_schema`: make the control store, adopt the schema `dsn` names as the first project and import principals and keys from `authorized_keys` ([Serving many projects](#serving-many-projects)). Safe to run again |
+| `serve` | Run the daemon. Flags: `--config`, `--dsn`, `--socket`, `--project`, `--prefix`, `--log-level`, `--log-format`, `--dev`, `--allow-unsafe-account`, and `--accept-clock-behind TIME`, which starts once although the clock is behind a history no later than TIME ([The server's clock](#the-servers-clock)). Exits 75 when it refuses to start for the clock, 2 for a mistake on the command line, and 1 for any other failure |
+| `stdio --principal NAME [--key FINGERPRINT] [--config FILE] [--socket PATH]` | The sshd forced command: bridge one SSH session to the daemon. `--key` is written by ariesd, into each line of its keys file, never by hand: it names the key that signed in, so ariesd refuses the session unless the control store holds that key for NAME, and closes it when the key is removed |
+| `control init --name NAME [--authorized-keys FILE] [--restore-removed-access]` | Once, after setting `control_schema`: make the control store, adopt the schema `dsn` names as the first project and import principals and keys from `authorized_keys` ([Serving many projects](#serving-many-projects)). Safe to run again; `--restore-removed-access` puts back what admins removed since: keys, memberships and disabled principals |
+| `control invite --provider P NAME ADDRESS` | Invite ADDRESS at the `login:` provider P for the principal NAME, as `aries admin invite add` does ([Identities and invitations](#identities-and-invitations)) |
+| `control new-epoch [--project UUID]` | After a restore, with `serve` stopped: give each project's event log a new epoch, or only the one `--project` names ([Restore](#restore)) |
 | `import-bd [--project UUID] [--principal NAME] [--dry-run] [--json] FILE` | Import a bd export (`-` for stdin); see [Moving from bd](migrate-from-bd.md). `--project` picks a project on a server of many |
 | `export-bd [--project UUID] [-o FILE]` | Write the store in bd's JSONL format |
-| `upgrade [--check] [--to vX.Y.Z] [--rollback [--restore-dump FILE]] [--restart]` | Replace the binary with a verified release, or put the previous one back, with the database restored from a dump ([Upgrades](#upgrades)) |
+| `export [--project UUID] -o FILE` | Write one project's schema with `pg_dump` |
+| `upgrade [--check [--since D]] [--to vX.Y.Z] [--rollback [--restore-dump FILE]] [--restart] [--dump FILE] [--socket PATH]` | Replace the binary with a verified release, or put the previous one back, with the database restored from a dump ([Upgrades](#upgrades)) |
+| `migrations` | Print the migrations this binary carries; `upgrade` asks a staged release this |
+| `protocols` | Print the protocols this binary accepts; `upgrade --check` asks a staged release this |
 | `status [--json] [--config FILE] [--socket PATH]` | Print the running daemon's [status report](#ariesd-status), as the user ariesd runs as |
+| `status --schema [--json] [--config FILE] [--dsn DSN]` | Read from the database how far each schema has migrated ([ariesd status](#ariesd-status)) |
 | `version` | Print the version |
+
+Every command that opens the store (`control`, `import-bd`, `export-bd`,
+`export` and `upgrade`) also takes `--config FILE` and `--dsn DSN`.
 
 ## Troubleshooting
 
