@@ -56,8 +56,8 @@ holds its key.
 can read, and add it:
 
 ```sh
-ssh-keygen -t ed25519 -N '' -C sextant@aries.example.com -f /etc/sextant/id_ed25519
-aries admin principal add sextant --kind service --owner alice --pubkey /etc/sextant/id_ed25519.pub
+ssh-keygen -t ecdsa -b 384 -N '' -C sextant@aries.example.com -f /etc/sextant/id_ecdsa
+aries admin principal add sextant --kind service --owner alice --pubkey /etc/sextant/id_ecdsa.pub
 aries admin member add sextant --project acme     # once for each project it reads
 ```
 
@@ -92,7 +92,7 @@ refuses a config others can write: it names the key Sextant offers):
 server:                      # as in .aries.yaml: url (and ca) for HTTPS,
   url: https://aries.example.com   # or host, port, user and host_key for SSH
   # ca: ca.pem               # a file beside sextant.yaml, or the PEM itself
-key: /etc/sextant/id_ed25519 # sign in by key: the only key Sextant offers
+key: /etc/sextant/id_ecdsa   # sign in by key: the only key Sextant offers
 # workload:                  # or as a service principal
 #   kind: google             # azure, github-actions or google
 #   provider: gcp            # the server's workload provider, if it has several

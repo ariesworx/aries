@@ -25,6 +25,7 @@ event audit.signin.grant
 event audit.trust.add
 event audit.trust.remove
 event audit.trust.set
+event authorized_keys.key_type
 event claim.expired
 event claim.released
 event clock.behind

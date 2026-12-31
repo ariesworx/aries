@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"runtime"
+	"strings"
 	"sync"
 	"time"
 
@@ -196,6 +197,15 @@ func (s *Server) serverStatus() *proto.ServerStatus {
 		for state, n := range counts.Identities {
 			out.Identities[string(state)] = n
 		}
+	}
+	// Counting by type is a read of the index, which holds each key as
+	// its authorized_keys line, type first.
+	for _, k := range s.cfg.Control.AuthorizedKeys() {
+		if out.KeyTypes == nil {
+			out.KeyTypes = map[string]int{}
+		}
+		t, _, _ := strings.Cut(k.Key, " ")
+		out.KeyTypes[t]++
 	}
 	if a := s.auth; a != nil {
 		out.SignIn = &proto.SignInStatus{Live: counts.SignIns, Providers: []proto.ProviderStatus{}}

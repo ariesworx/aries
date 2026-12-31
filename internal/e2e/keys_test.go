@@ -107,9 +107,14 @@ func TestKeysFromTheStore(t *testing.T) {
 	// Added again from standard input, it works again; a disabled
 	// principal's key is not served, and an enabled one's is.
 	dana.stdin = readFile(t, bob.pub())
-	if got := decode[proto.KeyResult](t, dana.ok("admin", "key", "add", "bob", "-", "--json")); got !=
-		(proto.KeyResult{Fingerprint: fp, Principal: "bob", Type: "ssh-ed25519", Comment: "someone@example.com", Change: "added"}) {
-		t.Errorf("key add from standard input --json: %+v", got)
+	// An Ed25519 key is taken with the warning that R2 refuses it by
+	// default (docs/server.md, Moving off Ed25519 and P-256).
+	got := decode[proto.KeyResult](t, dana.ok("admin", "key", "add", "bob", "-", "--json"))
+	warning := got.Warning
+	got.Warning = ""
+	if got != (proto.KeyResult{Fingerprint: fp, Principal: "bob", Type: "ssh-ed25519", Comment: "someone@example.com", Change: "added"}) ||
+		!strings.Contains(warning, "refused by default from the next release") {
+		t.Errorf("key add from standard input --json: %+v, warning %q", got, warning)
 	}
 	bob.ok("list")
 	bw = bob.watch()

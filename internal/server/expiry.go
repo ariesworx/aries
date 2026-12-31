@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"strings"
 	"sync"
 	"time"
 
@@ -93,7 +94,24 @@ func (s *Server) ExpireKeys(ctx context.Context) (next time.Time) {
 	for _, k := range ended {
 		byKey[k.Fingerprint] = true
 	}
-	if len(ended) > 0 {
+	// Security keys end at SecurityKeysEnd whatever their own end
+	// (keytypes.go): until then it is an end to wake at, and from then on
+	// their connections are closed as an ended key's are. They stay in
+	// the store, and are not logged as keys that reached their own end.
+	now, skEnded := s.storeNow(), false
+	for _, k := range s.cfg.Control.AuthorizedKeys() {
+		if t, _, _ := strings.Cut(k.Key, " "); !securityKey(t) {
+			continue
+		}
+		if now.Before(SecurityKeysEnd) {
+			if next.IsZero() || SecurityKeysEnd.Before(next) {
+				next = SecurityKeysEnd
+			}
+			continue
+		}
+		byKey[k.Fingerprint], skEnded = true, true
+	}
+	if len(ended) > 0 || skEnded {
 		// The file first, so that sshd lets the key in no more once its
 		// connections close. A failure is logged, and tried again.
 		s.syncKeys(ctx)

@@ -60,7 +60,7 @@ CI runners: ci-bot ────────────────┘          
    machine, and keep the private half only in the CI's secret store:
 
    ```sh
-   ssh-keygen -t ed25519 -N '' -C ci-bot -f ci-bot
+   ssh-keygen -t ecdsa -b 384 -N '' -C ci-bot -f ci-bot
    ```
 
    Add `ci-bot.pub` on the server under the principal `ci-bot`, store the

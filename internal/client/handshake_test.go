@@ -38,13 +38,22 @@ func newWelcomer(t *testing.T, answer func(hello *proto.Frame) *proto.Frame) *we
 	if err != nil {
 		t.Fatal(err)
 	}
+	return newWelcomerKeys(t, answer, signer)
+}
+
+// newWelcomerKeys is newWelcomer with the host keys given, as an sshd
+// holds several; hostKey is the first's fingerprint.
+func newWelcomerKeys(t *testing.T, answer func(hello *proto.Frame) *proto.Frame, hostKeys ...ssh.Signer) *welcomer {
+	t.Helper()
 	sc := &ssh.ServerConfig{PublicKeyCallback: func(ssh.ConnMetadata, ssh.PublicKey) (*ssh.Permissions, error) { return nil, nil }}
-	sc.AddHostKey(signer)
+	for _, k := range hostKeys {
+		sc.AddHostKey(k)
+	}
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	w := &welcomer{port: l.Addr().(*net.TCPAddr).Port, hostKey: host.fingerprint(), answer: answer}
+	w := &welcomer{port: l.Addr().(*net.TCPAddr).Port, hostKey: ssh.FingerprintSHA256(hostKeys[0].PublicKey()), answer: answer}
 	var wg sync.WaitGroup
 	t.Cleanup(func() { _ = l.Close(); wg.Wait() })
 	wg.Go(func() {

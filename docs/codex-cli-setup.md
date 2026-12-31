@@ -54,7 +54,7 @@ The Grok key stays the Grok environment's. An admin registers the
 Codex key. An agent cannot.
 
 ```sh
-ssh-keygen -t ed25519 -N '' -f ~/.ssh/aries_codex
+ssh-keygen -t ecdsa -b 384 -N '' -f ~/.ssh/aries_codex
 aries admin principal add alice-cloud-worker --kind agent --owner alice
 aries admin key add alice-cloud-worker ~/.ssh/aries_codex.pub --expires 90d
 ```

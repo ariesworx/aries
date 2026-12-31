@@ -379,6 +379,9 @@ const (
 	ProofKeyEnded   = "key_ended"
 	ProofBadProof   = "bad_proof"
 	ProofDisabled   = "disabled"
+	// ProofKeyType is a key of the server's, proved, of a type it does
+	// not take (keys: accept:, or a security key past its end).
+	ProofKeyType = "key_type"
 
 	// How a sign-in's token presented to connect was refused: by
 	// another scheme than DPoP, missing, unknown to the server, its
@@ -506,7 +509,7 @@ var (
 	attrGroup    = attr{key: KeyGroup, values: groups, fallback: Other}
 	attrUpgraded = attr{key: KeyResult, values: []string{ResultOK, UpgradeRefused}, fallback: Other}
 	attrUpgrade  = attr{key: KeyReason, values: []string{ReasonNone, UpgradeOrigin, UpgradeAuthFailures, UpgradeBadRequest, UpgradeToken}, fallback: Other}
-	attrProof    = attr{key: KeyResult, values: []string{ResultOK, ResultFailed, ProofInvalid, ProofURL, ProofUnknownKey, ProofKeyEnded, ProofBadProof, ProofDisabled}, fallback: Other}
+	attrProof    = attr{key: KeyResult, values: []string{ResultOK, ResultFailed, ProofInvalid, ProofURL, ProofUnknownKey, ProofKeyEnded, ProofBadProof, ProofDisabled, ProofKeyType}, fallback: Other}
 	attrToken    = attr{key: KeyResult, values: []string{ResultOK, TokenScheme, TokenMissing, TokenUnknown, TokenEnded, TokenBearer, TokenNoLogin,
 		DPoPMissing, DPoPMalformed, DPoPSignature, DPoPRequest, DPoPToken, DPoPTime, DPoPReplayed, DPoPBusy, DPoPKey}, fallback: Other}
 	// The event sink's: the class of an event, why it was dropped, and

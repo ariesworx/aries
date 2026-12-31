@@ -54,7 +54,7 @@ Read [What this costs](#what-this-costs) before you set it up.
    alone, uses a key of the principal's own instead, with an end:
 
    ```sh
-   ssh-keygen -t ed25519 -N '' -C ci-example -f ci-example
+   ssh-keygen -t ecdsa -b 384 -N '' -C ci-example -f ci-example
    aries admin principal add ci-example --kind service --owner alice   # a server of many projects
    aries admin key add ci-example ci-example.pub --expires 90d
    ```

@@ -143,7 +143,7 @@ Each is a change: show it, and wait for a yes (docs/server.md#with-the-installer
 | The keys file, with SSH on | `sudo -n stat -c '%a %U' /var/lib/aries/.ssh/aries_keys` | `600 aries` |
 | sshd reads it, with SSH on | `sudo -n sshd -T -C user=aries \| grep -i authorizedkeysfile` | `.ssh/aries_keys .ssh/authorized_keys` |
 | Confined, with `--apparmor` | `sudo -n cat /proc/"$(systemctl show ariesd -p MainPID --value)"/attr/current` | `ariesd-serve (enforce)`, or `ariesd-serve//&unconfined (enforce)` on 26.04 |
-| The host key, with SSH on | `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` | The fingerprint the operator verified, and the one in `.aries.yaml` |
+| The host keys, with SSH on | `ssh-keygen -lf /etc/ssh/ssh_host_ecdsa384_key.pub` and `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` | The fingerprints the operator verified, and the ones in `.aries.yaml`'s `host_keys`, P-384 first; on a server set up before R1, Ed25519 alone under `host_key` |
 
 Then, on the workstation, with the operator's approval to write the file
 into their repository: save the printed `.aries.yaml` at the

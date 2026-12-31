@@ -608,7 +608,7 @@ func openDaemonWith(ctx context.Context, s server.Settings, log *slog.Logger, h 
 		ConflictAge: time.Duration(s.ConflictAge), DueSoon: time.Duration(s.DueSoon),
 		Telemetry: h.tel, Events: h.events, Heartbeat: h.heartbeat, HeartbeatEvery: h.heartbeatEvery, NoAudit: !s.Telemetry.Audit(),
 		Clock: clk, ClockBehind: s.ClockBehind, BehindTolerance: time.Duration(s.ClockBehindTolerance), AcceptHistory: s.AcceptClockBehind,
-		NoSSH: !s.SSH(), HTTPS: h.https, Kinds: s.PrincipalKinds(), RecordMachine: s.RecordMachine}
+		NoSSH: !s.SSH(), HTTPS: h.https, Kinds: s.PrincipalKinds(), RecordMachine: s.RecordMachine, KeyTypes: s.Keys.Accept}
 	// What a schema's machine names from before record_machine become
 	// as it is migrated (exit criterion I4).
 	recordMachine := server.MachineRecorder(s.RecordMachine, h.tel.MachineHandle, h.tel.NoKey)

@@ -85,6 +85,11 @@ type keysFile struct {
 	// out because the hand-maintained file gives them to another
 	// principal.
 	held int
+	// typed is the fingerprints, in the store's order, of the keys the
+	// latest rendering left out for a type the server does not take
+	// (keytypes.go), so that they are logged when the set changes, not
+	// on every tick.
+	typed string
 	// hand caches the fingerprints in the hand-maintained file, as of
 	// the file's size and time, and handOwner the principal each line's
 	// forced command names, for the lines that name one.
@@ -96,6 +101,12 @@ type keysFile struct {
 	// bridge itself (bridgePrincipal), the principal it names: whom the
 	// HTTPS listener takes the key for.
 	handBridge map[string]string
+	// handType holds each line's key type, and handTyped the
+	// fingerprints of the lines of a type the server does not take, as
+	// the latest write logged them, so that they are logged when that
+	// set changes.
+	handType  map[string]string
+	handTyped string
 }
 
 // WriteKeys writes the keys file from the control store's memory, unless
@@ -134,7 +145,7 @@ func (s *Server) writeKeys(ctx context.Context) error {
 	if s.cfg.NoSSH {
 		return s.removeKeysLocked(ctx, path)
 	}
-	want, n, held := s.keyLines()
+	want, n, held, typed := s.keyLines()
 	at, written, err := syncFile(path, want)
 	if err != nil {
 		k.failed = true
@@ -157,9 +168,52 @@ func (s *Server) writeKeys(ctx context.Context) error {
 				"event", logs.KeysFileHeldBack, "fingerprint", h.Fingerprint, "subject", h.Principal)
 		}
 	}
-	k.keys, k.at, k.failed, k.held = n, at, false, len(held)
+	var fps strings.Builder
+	for _, t := range typed {
+		fps.WriteString(t.Fingerprint + " ")
+	}
+	if fps.String() != k.typed {
+		// Said when the set changes, not on every tick.
+		for _, t := range typed {
+			log.WarnContext(ctx, "a key of the control store is left out of the keys file: the server does not take its type",
+				"event", logs.KeysFileLeftOut, "fingerprint", t.Fingerprint, "subject", t.Principal, "reason", reasonKeyType)
+		}
+	}
+	k.keys, k.at, k.failed, k.held, k.typed = n, at, false, len(held), fps.String()
+	s.logHandTypesLocked(ctx)
 	return nil
 }
+
+// logHandTypesLocked warns of each line of the hand-maintained
+// authorized_keys file whose key is of a type the server does not
+// take, when that set changes: sshd still reads the file as the
+// operator wrote it, so such a key still signs in over SSH by it, while
+// the key proof over HTTPS refuses it. s.keys.mu is held, and
+// handLocked has read the file.
+func (s *Server) logHandTypesLocked(ctx context.Context) {
+	k := &s.keys
+	now := s.storeNow()
+	var refused []string
+	for fp, t := range k.handType {
+		if s.keyTypeRefusal(t, now) != nil {
+			refused = append(refused, fp)
+		}
+	}
+	slices.Sort(refused)
+	set := strings.Join(refused, " ")
+	if set == k.handTyped {
+		return
+	}
+	k.handTyped = set
+	for _, fp := range refused {
+		s.cfg.Logger.WarnContext(ctx, "a key of the authorized_keys file is of a type the server does not take: sshd still reads that file's line, and the key proof refuses the key",
+			"event", logs.AuthorizedKeysKeyType, "fingerprint", fp, "reason", reasonKeyType)
+	}
+}
+
+// reasonKeyType is why a key is left out or warned of: its type is one
+// the server does not take (keytypes.go).
+const reasonKeyType = "key_type"
 
 // removeKeysLocked is writeKeys with SSH off (Config.NoSSH): sshd is to
 // let no key in by the daemon's file, so a file there that ariesd wrote
@@ -214,10 +268,14 @@ func (s *Server) syncKeys(ctx context.Context) string {
 // the store's principal. The store refuses to take such a key
 // (Control.KeysElsewhere), so this is a line the operator added after
 // the store had the key. s.keys.mu is held.
-func (s *Server) keyLines() (lines []byte, n int, held []store.PrincipalKey) {
+//
+// A key of a type the server does not take is left out, and returned in
+// typed, for writeKeys to log when that set changes.
+func (s *Server) keyLines() (lines []byte, n int, held, typed []store.PrincipalKey) {
 	var b bytes.Buffer
 	b.WriteString(keysFileHeader)
 	_, owner := s.handLocked()
+	now := s.storeNow()
 	for _, k := range s.cfg.Control.AuthorizedKeys() {
 		if o, ok := owner[k.Fingerprint]; ok && o != k.Principal {
 			held = append(held, k)
@@ -234,15 +292,28 @@ func (s *Server) keyLines() (lines []byte, n int, held []store.PrincipalKey) {
 			s.cfg.Logger.Error("a key of the control store is left out of the keys file", "event", logs.KeysFileLeftOut, "fingerprint", k.Fingerprint, "err", err)
 			continue
 		}
+		// A type the server does not take is the operator's choice, not
+		// a fault: left out, and said at warn by writeKeys.
+		if s.keyTypeRefusal(pub.Type(), now) != nil {
+			typed = append(typed, k)
+			continue
+		}
 		b.WriteString("restrict,")
-		if k.ExpiresAt != nil {
-			b.WriteString(expiryTime(*k.ExpiresAt))
+		// A security key's line ends at SecurityKeysEnd, or its own end
+		// before it, so that sshd refuses it then without a rewrite.
+		end := k.ExpiresAt
+		if securityKey(pub.Type()) && (end == nil || end.After(SecurityKeysEnd)) {
+			e := SecurityKeysEnd
+			end = &e
+		}
+		if end != nil {
+			b.WriteString(expiryTime(*end))
 		}
 		fmt.Fprintf(&b, "command=\"%s stdio --principal %s --key %s\" %s\n",
 			s.cfg.Bridge, k.Principal, k.Fingerprint, strings.TrimSpace(string(ssh.MarshalAuthorizedKey(pub))))
 		n++
 	}
-	return b.Bytes(), n, held
+	return b.Bytes(), n, held, typed
 }
 
 // expiryTime is the option of a keys file's line that has sshd refuse
@@ -419,7 +490,7 @@ func (s *Server) handLocked() (hand map[string]bool, owner map[string]string) {
 	}
 	fi, err := os.Stat(path)
 	if err != nil || !fi.Mode().IsRegular() {
-		k.hand, k.handOwner, k.handBridge = nil, nil, nil
+		k.hand, k.handOwner, k.handBridge, k.handType = nil, nil, nil, nil
 		return nil, nil
 	}
 	if k.hand != nil && k.handSize == fi.Size() && k.handTime.Equal(fi.ModTime()) {
@@ -427,11 +498,11 @@ func (s *Server) handLocked() (hand map[string]bool, owner map[string]string) {
 	}
 	b, err := readUpTo(path, maxAuthorizedKeys)
 	if err != nil {
-		k.hand, k.handOwner, k.handBridge = nil, nil, nil
+		k.hand, k.handOwner, k.handBridge, k.handType = nil, nil, nil, nil
 		return nil, nil
 	}
 	hand, owner = map[string]bool{}, map[string]string{}
-	bridge := map[string]string{}
+	bridge, types := map[string]string{}, map[string]string{}
 	sc := bufio.NewScanner(bytes.NewReader(b))
 	sc.Buffer(nil, maxAuthorizedKeys)
 	for sc.Scan() {
@@ -448,10 +519,11 @@ func (s *Server) handLocked() (hand map[string]bool, owner map[string]string) {
 			if p := bridgePrincipal(options); p != "" {
 				bridge[fp] = p
 			}
+			types[fp] = pub.Type()
 		}
 		hand[fp] = true
 	}
-	k.hand, k.handOwner, k.handBridge, k.handSize, k.handTime = hand, owner, bridge, fi.Size(), fi.ModTime()
+	k.hand, k.handOwner, k.handBridge, k.handType, k.handSize, k.handTime = hand, owner, bridge, types, fi.Size(), fi.ModTime()
 	return hand, owner
 }
 

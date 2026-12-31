@@ -3,6 +3,7 @@ package server
 import (
 	"fmt"
 	"net"
+	"strings"
 	"time"
 
 	"github.com/ariesworx/aries/internal/logs"
@@ -128,8 +129,12 @@ func (s *Server) keyHolds(principal, fingerprint string) *proto.Error {
 	// principal is not the store's to let in, whatever an older keys
 	// file says: the next one written has no line for it (keyLines).
 	owner, byHand := s.handOwner(fingerprint)
-	if p, _, ok := s.cfg.Control.AuthorizedKey(fingerprint); ok && p == principal && (!byHand || owner == principal) {
-		return nil
+	if p, key, ok := s.cfg.Control.AuthorizedKey(fingerprint); ok && p == principal && (!byHand || owner == principal) {
+		// A type the server no longer takes (keys: accept:, or a security
+		// key past SecurityKeysEnd) is refused, whatever a keys file
+		// written before let past sshd.
+		t, _, _ := strings.Cut(key, " ")
+		return s.keyTypeRefusal(t, s.storeNow())
 	}
 	if p, end, ok := s.cfg.Control.EndedKey(fingerprint); ok && p == principal {
 		return keyEnded(principal, end)

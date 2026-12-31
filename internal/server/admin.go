@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/crypto/ssh"
+
 	"github.com/ariesworx/aries/internal/logs"
 	"github.com/ariesworx/aries/internal/proto"
 	"github.com/ariesworx/aries/internal/store"
@@ -884,6 +886,15 @@ func keyAdd(ctx context.Context, s *Server, sess *session, in proto.KeyAddArgs) 
 	if perr != nil {
 		return nil, perr
 	}
+	// A type the server does not take is refused before the store sees
+	// the key; a line that does not parse is the store's to refuse.
+	typ := ""
+	if pub, _, _, _, err := ssh.ParseAuthorizedKey([]byte(in.Key)); err == nil {
+		typ = pub.Type()
+		if perr := s.keyTypeRefusal(typ, s.storeNow()); perr != nil {
+			return nil, perr
+		}
+	}
 	k, err := ctl.AddKeyEnding(ctx, sess.actor, in.Name, in.Key, end)
 	if err != nil {
 		return nil, s.keyErr(ctx, sess, op, err)
@@ -898,6 +909,9 @@ func keyAdd(ctx context.Context, s *Server, sess *session, in proto.KeyAddArgs) 
 	}
 	if s.cfg.NoSSH && out.Warning == "" {
 		out.Warning = sshOffNotice
+	}
+	if w := keyTypeWarning(typ, s.storeNow()); w != "" {
+		out.Warning = strings.TrimPrefix(out.Warning+"; "+w, "; ")
 	}
 	return out, nil
 }

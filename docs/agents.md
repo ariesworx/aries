@@ -2453,7 +2453,7 @@ admin ([Security](security-model.md#who-may-change-what)). To set that
 up:
 
 1. Make a key pair for the agent, with no passphrase, readable by you
-   alone: `ssh-keygen -t ed25519 -N '' -f ~/.ssh/aries_agent`. Give it
+   alone: `ssh-keygen -t ecdsa -b 384 -N '' -f ~/.ssh/aries_agent`. Give it
    a name of its own, not a default one such as `id_ed25519`.
 2. Have an admin add a principal for it with the public half: `aries admin
    principal add alice-agent --kind agent --owner alice --pubkey
