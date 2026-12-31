@@ -43,10 +43,11 @@ type migrationSet struct {
 
 // migrationsCmd runs `ariesd migrations`: one line for each migration
 // this binary carries, "project NNNN_name" or "control NNNN_name". An
-// older ariesd runs it in a release it is about to install.
-func migrationsCmd(env adminEnv, args []string) error {
+// older ariesd runs it in a release it is about to install. With
+// --plan, it compares them with the database instead (planCmd).
+func migrationsCmd(ctx context.Context, env adminEnv, args []string) error {
 	if len(args) > 0 {
-		return usageError("migrations takes no arguments")
+		return planCmd(ctx, env, args)
 	}
 	for _, set := range []struct {
 		kind    string

@@ -257,6 +257,28 @@ answers, but not `/readyz`'s reasons, and its exit status would have to
 be held to readiness. Decided (1): `ariesd probe live|ready`, with §8's
 migration plan the other new subcommand.
 
+**As built (D1, 31 Dec 2026).** `ariesd probe live|ready [--config
+FILE] [--timeout D]` (`cmd/ariesd/probe.go`) resolves the settings as
+`serve` does and GETs `/healthz` or `/readyz` at `telemetry.listen`,
+through no proxy and following no redirect, with one deadline over the
+dial, the request and a body read capped at 256 bytes. It prints the
+answer's first line, escaped to one line, and exits 0 on a 200 and 1
+on anything else; no answer, nothing listening and no address set are
+refusals with a `fix:` on stderr, and a signal's cancellation says only
+that. `--timeout` is 800ms by default and at most a minute: it starts
+once the process has read its settings, so it stays under kubelet's
+default `timeoutSeconds` of 1s, and the chart sets `timeoutSeconds`
+above it, or kubelet kills the probe before it says why. The paths are
+a switch, not a package map, so it adds nothing to what initialization
+allocates (`TestInitAllocations`; with `GODEBUG=inittrace=1`, `ariesd
+stdio` prints no `init main` line). Tested against the daemon's own
+handlers on a live listener, ready and not, a listener that accepts and
+never answers (`clienttest.SilentPort`), headers sent and the body
+stalled, a 302 to a 200 (exit 1, one request), a dead port, a
+cancellation and an odd body.
+On a machine with SSH on, the bridge's AppArmor profile reaches no
+network, so the probe runs under `ariesd-admin`; no profile changed.
+
 **Metrics: OTLP push by default.** `ariesd` already pushes metrics,
 traces and log records over OTLP/HTTP from the `OTEL_*` variables
 ([server.md, Observability](../server.md#observability)); a cluster
@@ -467,6 +489,26 @@ and needs two things the image lacks today:
   (PQ-12), with the CA mounted for `sslrootcert=`. Or the operator's
   managed service takes a snapshot, and the Job only checks that a
   value says one was taken within the hour, as `--dump FILE` does.
+
+**As built (D1, 31 Dec 2026).** The plan is a flag of the existing
+command, `ariesd migrations --plan [--json] [--config FILE] [--dsn
+DSN]` (`cmd/ariesd/migrations_plan.go`); plain `ariesd migrations`,
+which `upgrade` runs in a staged release, is unchanged. It reads what
+`status --schema` and `upgrade`'s plan read (`readSchemas`: the control
+store's table and every active or archived project's, without opening
+the control store), compares them with this binary's migrations by
+`schemasDoc`, and exits 0 with nothing to run, 10 with migrations to
+run (printed by schema: take a dump), 11 when a schema is newer than
+the binary (`ErrSchemaTooNew` at its start), on stderr with a fix, and
+1 when the database cannot be read. `--json` is `status --schema
+--json`'s document with `plan`: `none`, `migrate` or `newer`, and with
+`newer` a `fix`, so that a Job that reads only the document sees it.
+Tested on a server of many projects with its daemon open: migrated,
+the project's schema a migration behind, and the control store's a
+migration ahead, the recorded migrations unchanged by each run; an
+archived project's schema a migration behind (10); a server of one
+project, migrated and behind; and an unreachable database with `--json`
+(`{"error": …}`, exit 1).
 
 Decided (5): the PVC dump by default, the managed snapshot as an
 option, and the upgrade refused with neither, as `ariesd upgrade`
