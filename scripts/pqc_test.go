@@ -140,6 +140,11 @@ func TestDependenciesKeepHybrid(t *testing.T) {
 		// not there, as go test does not for a module it does not build.
 		cmd := exec.CommandContext(t.Context(), "go", "mod", "download", "-json", m) //nolint:gosec // m is one of tlsModules, a fixed list
 		cmd.Dir = ".."
+		if modCache == "" {
+			t.Skip("go env GOMODCACHE said nothing before HOME was isolated, so go mod download would fill a cache under the temporary home")
+		}
+		// The real cache, not one under the isolated HOME (modCache).
+		cmd.Env = append(os.Environ(), "GOMODCACHE="+modCache)
 		out, err := cmd.Output()
 		var mod struct{ Version, Dir, Error string }
 		if jerr := json.Unmarshal(out, &mod); err != nil || jerr != nil || mod.Error != "" || mod.Dir == "" {

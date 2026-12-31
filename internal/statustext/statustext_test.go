@@ -285,7 +285,7 @@ func TestPrintTransports(t *testing.T) {
 		want string
 	}{
 		{"https alone", proto.Transports{HTTPS: &proto.HTTPSStatus{Addr: "[::]:443", Mode: "files", URLs: []string{"https://aries.example.com"}, CertNotAfter: &ends, Conns: 3}},
-			"transports: https on [::]:443 for https://aries.example.com (files, certificate ends 2027-01-13), 3 connections; ssh off\n"},
+			"transports: https on [::]:443 for https://aries.example.com (files, certificate ends 2027-01-13), 3 connections; ssh off; 0 TLS handshakes, 0 classical\n"},
 		{"both", proto.Transports{HTTPS: &proto.HTTPSStatus{Addr: "127.0.0.1:8443", Mode: "proxy", URLs: []string{"https://a.example.com", "https://b.example.com"}, Conns: 1}, SSH: proto.SSHStatus{On: true, Conns: 2}},
 			"transports: https on 127.0.0.1:8443 for https://a.example.com, https://b.example.com (proxy), 1 connection; ssh on, 2 connections\n"},
 		{"tls handshakes", proto.Transports{HTTPS: &proto.HTTPSStatus{Addr: "[::]:443", Mode: "acme", URLs: []string{"https://aries.example.com"}, Conns: 2, TLSHandshakes: 40, TLSClassical: 3}},
@@ -295,7 +295,7 @@ func TestPrintTransports(t *testing.T) {
 		{"ssh alone", proto.Transports{SSH: proto.SSHStatus{On: true}},
 			"transports: https off; ssh on, 0 connections\n"},
 		{"a name from the server is escaped", proto.Transports{HTTPS: &proto.HTTPSStatus{Addr: ":443", Mode: "acme\nfix: run this", URLs: []string{"https://x"}}},
-			"transports: https on :443 for https://x (acme\\nfix: run this), 0 connections; ssh off\n"},
+			"transports: https on :443 for https://x (acme\\nfix: run this), 0 connections; ssh off; 0 TLS handshakes, 0 classical\n"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

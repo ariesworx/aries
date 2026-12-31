@@ -148,7 +148,10 @@ func transportsLine(tr proto.Transports) string {
 			how += ", certificate ends " + h.CertNotAfter.UTC().Format(time.DateOnly)
 		}
 		out = fmt.Sprintf("transports: https on %s for %s (%s), %s", esc(h.Addr), strings.Join(urls, ", "), how, plural(int64(h.Conns), "connection"))
-		if h.TLSHandshakes > 0 {
+		// With TLS at ariesd the tail is always there, none yet included,
+		// so the line's shape does not change; behind a proxy, which ends
+		// TLS, ariesd counts none and says nothing.
+		if h.Mode != "proxy" {
 			handshakes = fmt.Sprintf("; %s, %d classical", plural(h.TLSHandshakes, "TLS handshake"), h.TLSClassical)
 			if h.TLSClassical > 0 {
 				handshakes += fmt.Sprintf(" (%.1f%%)", 100*float64(h.TLSClassical)/float64(h.TLSHandshakes))
