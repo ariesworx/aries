@@ -1440,7 +1440,6 @@ it, such as a proxy that ends TLS before ariesd. The schedule:
 
 | Release | The listener and the clients | `any` |
 |---|---|---|
-| The one before this | `key_exchange: hybrid` can be set; `any` is the default, and warns | The default |
 | This one | `hybrid` and TLS 1.3 are the default; a client refuses a server that negotiates no hybrid | An opt-out that warns |
 | One by 31 March 2027 | `hybrid` alone | Removed |
 
@@ -1448,10 +1447,18 @@ it, such as a proxy that ends TLS before ariesd. The schedule:
 `SecP256r1MLKEM768` and `SecP384r1MLKEM1024` alone, and TLS 1.3, the
 only version that has them, so `min_version` defaults to `"1.3"` and
 `min_version: "1.2"` beside it is refused. A client that offers none of
-them is refused at the handshake, before anything of Aries's. Before
-upgrading to this release, read `aries admin status` on the release
-before it: the TLS handshakes it counts as classical are the clients
-that this one refuses. `key_exchange: any` is the opt-out until a
+them is refused at the handshake, before anything of Aries's.
+
+Before upgrading from a release without `key_exchange`, such as
+v0.12.0, check that every client and peer can negotiate a hybrid:
+`aries` of any release (each was built with Go 1.27), other Go clients
+of Go 1.24 or later, a proxy that ends TLS on OpenSSL 3.5 or later,
+browsers in the sign-in flow, and the server's own peers below, its
+identity providers and event sink. Where that is not known, set
+`key_exchange: any` (and `login:`'s and `events:`'s) in the config
+before the upgrade, watch the classical handshakes that `aries admin
+status` counts, and remove `any` once that count stays at 0.
+`key_exchange: any` is the opt-out until a
 release by 31 March 2027 removes it: it takes Go's defaults, the hybrid
 when the client offers it and otherwise a classical curve, with
 `min_version` `"1.2"` unless set. While it is `any`, ariesd warns at

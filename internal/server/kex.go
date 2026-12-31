@@ -74,7 +74,7 @@ func PeerTLS(setting, kex, profile string, log *slog.Logger) func(*tls.Config) {
 			if !first {
 				return
 			}
-			log.WarnContext(context.Background(), "a peer of the server's TLS client negotiated a classical key exchange, which key_exchange: hybrid under the setting named would refuse; fix: have the peer's operator offer X25519MLKEM768 and TLS 1.3 before a release by 31 March 2027 refuses it (docs/server.md, Key exchange)",
+			log.WarnContext(context.Background(), "a peer of the server's TLS client negotiated a classical key exchange, which key_exchange: hybrid, the default, refuses, and which the setting named lets through as any; fix: have the peer's operator offer X25519MLKEM768 and TLS 1.3, then remove key_exchange: any, which a release by 31 March 2027 removes (docs/server.md, Key exchange)",
 				"event", logs.TLSPeerClassical, "setting", setting, "group", id.String(), "key_exchange", p.KeyExchange)
 		}
 	}

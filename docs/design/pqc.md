@@ -718,7 +718,8 @@ classical curves, not put first, and the 768 hybrids are off.
 - Not built: the `//go:debug tlskex=pq` switch, which would land in R3
   if at all; the release download, OTLP exporters and the workload
   token's request to a platform keep Go's defaults.
-- For R1's release notes: the setting, `any` its default and warned;
+- For R1's release notes, superseded by R2's below where the two ship
+  in one release (decided after R1 merged): the setting, `any` its default and warned;
   `hybrid` and TLS 1.3 the default in the next release, with `any` an
   opt-out; `any` removed, and classical SSH refused, in a release by
   31 March 2027; ACME's validator excepted; a TLS proxy before ariesd
@@ -769,10 +770,16 @@ refuse a server whose TLS negotiates no post-quantum hybrid, with a fix
 naming the opt-out; `key_exchange: any` is the opt-out, warned, and is
 removed in a release by 31 March 2027 (ar-zw4yjsuc), which also refuses
 classical SSH; SSH is unchanged until then, a classical exchange
-warned; update any TLS proxy in front of ariesd, and read `aries admin
-status`'s classical handshakes on the release before, before
-upgrading. **R2 must not ship in the same release as R1** (PQ-11:
-announce in one release, flip in the next).
+warned; before upgrading, check that every client and peer can
+negotiate a hybrid (Go 1.24 or later clients, OpenSSL 3.5 or later
+proxies, the identity providers and the event sink), or set
+`key_exchange: any` first and watch `aries admin status`'s classical
+handshakes.
+
+The maintainer decided on 31 Dec 2026 that R1 and R2 may ship in one
+release, which sets PQ-11's "announce in one release, flip in the next"
+aside for P2: an operator may come to R2 straight from v0.12.0, with no
+release of R1's warnings before it.
 
 ### 5.4 P3: authentication keys off P-256 and Ed25519
 
