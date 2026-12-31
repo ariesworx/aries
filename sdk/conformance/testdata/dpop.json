@@ -1,0 +1,91 @@
+{
+  "es384": {
+    "alg": "ES384",
+    "curve": "P-384",
+    "depends_on": "ar-bbnl3x7e",
+    "status": "deferred",
+    "todo": "Generate ES384 DPoP proof inputs from main once P3 lands. Do not generate them from the unmerged P3 branch."
+  },
+  "main": {
+    "alg": "ES256",
+    "curve": "P-256",
+    "jwk": {
+      "kty": "EC",
+      "crv": "P-256",
+      "x": "XguIlVR4dS8gtSyG9892pqL2XjUCk7CbW8SK_hLvbYg",
+      "y": "iPzgvd2drC16UiyoRctAChG0FQKKH4PjbZcQS9NQXik"
+    },
+    "proofs": [
+      {
+        "ath": "Z1P3Ll-e0JrOBqzfbrTXjd9Z_l-iiW1obnZMWdV1w1s",
+        "claims": {
+          "ath": "Z1P3Ll-e0JrOBqzfbrTXjd9Z_l-iiW1obnZMWdV1w1s",
+          "htm": "GET",
+          "htu": "https://aries.example.com/v1/connect",
+          "iat": 1798718400,
+          "jti": "example-jti-connect"
+        },
+        "header": {
+          "alg": "ES256",
+          "jwk": {
+            "kty": "EC",
+            "crv": "P-256",
+            "x": "XguIlVR4dS8gtSyG9892pqL2XjUCk7CbW8SK_hLvbYg",
+            "y": "iPzgvd2drC16UiyoRctAChG0FQKKH4PjbZcQS9NQXik"
+          },
+          "typ": "dpop+jwt"
+        },
+        "htm": "GET",
+        "htu": "https://aries.example.com/v1/connect",
+        "iat": 1798718400,
+        "jti": "example-jti-connect",
+        "name": "websocket_upgrade",
+        "token": "example-access-token"
+      },
+      {
+        "ath": "",
+        "claims": {
+          "htm": "POST",
+          "htu": "https://aries.example.com/oauth/token",
+          "iat": 1798718400,
+          "jti": "example-jti-token"
+        },
+        "header": {
+          "alg": "ES256",
+          "jwk": {
+            "kty": "EC",
+            "crv": "P-256",
+            "x": "XguIlVR4dS8gtSyG9892pqL2XjUCk7CbW8SK_hLvbYg",
+            "y": "iPzgvd2drC16UiyoRctAChG0FQKKH4PjbZcQS9NQXik"
+          },
+          "typ": "dpop+jwt"
+        },
+        "htm": "POST",
+        "htu": "https://aries.example.com/oauth/token",
+        "iat": 1798718400,
+        "jti": "example-jti-token",
+        "name": "token_exchange",
+        "token": ""
+      }
+    ],
+    "thumbprint": "0tgE_M7kgxaW9hPc_EjxtYsyjxMTvBMziW0xTO6tszA",
+    "typ": "dpop+jwt"
+  },
+  "note": "Main accepts ES256 DPoP with a P-256 key. ES384 with a P-384 key is the SDK target and depends on P3 (ar-bbnl3x7e). Fixtures for ES384 are not generated from unmerged code. TODO: add ES384 DPoP inputs once P3 is on main.",
+  "workload_exchange": {
+    "form": {
+      "grant_type": "urn:ietf:params:oauth:grant-type:token-exchange",
+      "machine": "harness",
+      "resource": "https://aries.example.com",
+      "scope": "ci",
+      "subject_token_type": "urn:ietf:params:oauth:token-type:jwt"
+    },
+    "kinds": [
+      "github-actions",
+      "google",
+      "azure"
+    ],
+    "method": "POST",
+    "url": "https://aries.example.com/oauth/token"
+  }
+}
