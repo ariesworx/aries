@@ -864,7 +864,7 @@ providers alone it serves the authorization server's metadata,
 
 | Path | Serves |
 |---|---|
-| `GET /.well-known/aries` | What a client may know before it signs in: the server's version, the transports on, how one signs in (`key`, `signin` with `login:` providers, `workload` with `workload:` providers), each login provider's name and kind, and each workload provider's name, kind, audience and whether that audience is bound to the job's key. No principal and no secret |
+| `GET /.well-known/aries` | What a client may know before it signs in: the server's version, the transports on, how one signs in (`key`, `signin` with `login:` providers, `workload` with `workload:` providers), each login provider's name and kind, each workload provider's name, kind, audience and whether that audience is bound to the job's key, and, with either kind of provider, `dpop_algs`, the algorithms of the DPoP proofs a sign-in may make, the one preferred first (`ES384`, `ES256`). An `aries` that reads no `dpop_algs`, from a server older than ES384, makes a P-256 key; one that reads neither `ES384` nor `ES256` refuses to sign in. No principal and no secret |
 | `GET /v1/connect` | A WebSocket that carries the same frames `aries` sends over SSH. Nothing on it reaches the protocol until a sign-in's token with its key's proof, or a key the server knows, has proved itself |
 
 The loopback listener's paths (`/metrics`, `/healthz`, `/readyz`), the
@@ -1065,7 +1065,7 @@ login:
   bounded to 10 seconds and 64 KiB. Requests to a provider go through
   `HTTPS_PROXY` when ariesd's environment sets one (a drop-in's
   `Environment=`), except for `NO_PROXY`'s hosts.
-- **What a token is held to**: RS256 or ES256 alone, never `none`, an
+- **What a token is held to**: RS256, ES256 or ES384 alone, never `none`, an
   HMAC or a `crit` header; the issuer exactly, the client id among its
   audiences (and `azp` when there are several), its times within `skew`
   on the server's clock, the nonce of this sign-in, and `auth_time`
@@ -1087,10 +1087,14 @@ login:
   `ariesd serve` refuses two providers with one issuer, which would each
   sign in the other's people past its own `require` and `domains`.
 - **The token** is 256 random bits and more, of which only the SHA-256
-  is kept, bound to a P-256 key `aries` makes at each sign-in (DPoP, RFC
+  is kept, bound to a key `aries` makes at each sign-in (DPoP, RFC
   9449): presented without a proof by that key it is refused, so a token
-  copied off the machine is useless. It lasts `token_lifetime` and
-  nothing renews it (decision 58): the next day, `aries login` again. A
+  copied off the machine is useless. The key is P-384, its proofs ES384;
+  an `aries` older than ES384, or one signing in at a server older than
+  it, makes a P-256 key and proves ES256, which the server accepts until
+  R2, the release after the one that added ES384, refuses it ([Moving
+  off ES256](#moving-off-es256)). It lasts `token_lifetime` and nothing
+  renews it (decision 58): the next day, `aries login` again. A
   sign-in's scopes are those `aries login` asks for, `cli` and `mcp`; a
   client may ask for either alone. An op is checked
   against them at dispatch, and the session `cli` needs `cli` ([Scopes](#scopes)).
@@ -1142,7 +1146,7 @@ The server's paths for sign-in, with `login:` providers:
 
 | Path | Serves |
 |---|---|
-| `GET /.well-known/oauth-authorization-server` | The authorization server's metadata (RFC 8414): its endpoints, PKCE S256, DPoP ES256, `iss` in the response |
+| `GET /.well-known/oauth-authorization-server` | The authorization server's metadata (RFC 8414): its endpoints, PKCE S256, DPoP ES384 and ES256 (`dpop_signing_alg_values_supported`, as `/.well-known/aries`'s `dpop_algs`), `iss` in the response |
 | `GET /oauth/authorize` | Where `aries login` opens the browser: checks `aries`'s request (its client, its loopback redirect, PKCE, state), and sends the browser on to the provider with the server's own PKCE, state, nonce and `prompt=login` |
 | `GET /auth/callback` | Where the provider sends the browser back; the server exchanges the code and sends the browser to `aries`'s loopback address with a code of its own, good for a minute and once, and as `iss` the one of `public_urls` that `aries` named |
 | `POST /oauth/token` | Where `aries` spends that code, with its PKCE verifier and a DPoP proof, for the token; and, with `workload:` providers, where a workload's token is exchanged ([Service principals](#service-principals)) |
@@ -1150,6 +1154,40 @@ The server's paths for sign-in, with `login:` providers:
 
 With `workload:` providers and no `login:` providers, the server serves
 the metadata, `/oauth/token` and `/oauth/revoke` alone.
+
+#### Moving off ES256
+
+NIST disallows signing with P-256, and so ES256, after 31 December
+2027, and Aries refuses it sooner ([the post-quantum plan,
+§5.4](design/pqc.md#54-p3-authentication-keys-off-p-256-and-ed25519)),
+in three releases the plan calls R1, R2 and R3:
+
+- **DPoP proofs.** From R1, the release that added ES384, `aries` makes
+  a P-384 key and proves ES384 at a server that lists `ES384`, and the
+  server still accepts ES256. **R2 refuses ES256 proofs by default**,
+  with a setting that allows them until R3, which ships by 31 March
+  2027 and removes the setting: a sign-in bound to a P-256 key is then
+  refused, and its holder runs `aries login` again with an `aries` of
+  R1 or later.
+- **Providers' tokens.** An ID token or a workload token a provider or
+  a platform signed ES256 is accepted until **31 March 2027**, and
+  refused from R3; ask the provider to sign RS256 or ES384, which are
+  accepted after it.
+
+Until then the server logs ES256 signatures it accepts as
+`signin.legacy_alg`, at warn: `signed` says what was signed (`dpop` at
+a sign-in's grant, and then at most once an hour at the connections it
+makes; `id_token` or `workload_token` at a sign-in), with the sign-in's
+`principal`, `provider` and `grant`, and never a token. To find whom to
+have sign in again, and which providers to ask, with `log_format` text
+or json:
+
+```sh
+journalctl -u ariesd -g 'signin\.legacy_alg'
+```
+
+`aries admin signin list` shows a `grant`'s sign-in, and `aries admin
+signin end ID` ends one whose holder should sign in again now.
 
 ### Service principals
 
@@ -3926,6 +3964,7 @@ time=2026-10-12T09:30:00.123Z level=INFO msg=request project=0190a8a0-0000-7000-
 | `mode`, `urls` | The HTTPS listener's TLS mode (`acme`, `files` or `proxy`) and the server's URLs |
 | `transports` | At start: the transports served, `https`, `ssh` or both |
 | `provider`, `grant`, `flow`, `signins` | [Sign-in](#sign-in): a provider's name in the settings, a sign-in's id (random, no secret), how it came (`loopback`, `url`, `workload`), and how many ended sign-ins a prune deleted. No token, code, address or subject is ever on a line |
+| `signed`, `alg` | [Moving off ES256](#moving-off-es256): what was signed in an algorithm to be refused (`dpop`, a sign-in's proof; `id_token`, a provider's ID token; `workload_token`, a platform's token for a job), and the algorithm (`ES256`) |
 | `trust_rule` | A [service principal's](#service-principals) sign-in: the trust rule it matched, as the rule's stand-in (`t_` and 16 hex digits), the one its audit lines' `target` has, never its name, which an admin chose and may be a person's. With no stand-in key it is `unavailable`. It stays in the journal, and is not exported. The answer of the token exchange names the rule to the client |
 | `log`, `clock`, `history`, `behind`, `since`, `was_behind_since`, `direction`, `step`, `steps`, `from`, `to`, `forward_since_start`, `backward_since_start` | [The server's clock](#the-servers-clock): which history, the two times, how far behind and since when, and a step's direction, size and count |
 | `version`, `socket`, `control_schema`, `projects`, `admins`, `addr` | The start: the build, the socket, the control store, how many active projects, the configured admins as handles (a comma-separated string is split into names), and the listener's address |
@@ -3994,6 +4033,7 @@ time=2026-10-12T09:30:00.123Z level=INFO msg=request project=0190a8a0-0000-7000-
 | `signin.granted` | info | A person signed in (`principal`, `provider`, `grant`, `flow`), or a service principal by a workload's token (`flow` `workload`, and `trust_rule`) |
 | `signin.refused` | info | A step of a sign-in was refused (`reason`, `provider`): before the provider, sampled per address; after it, by the refusal's code |
 | `signin.ended` | info | A sign-in ended before its end (`grant`, `reason`: `logout`, `revoked`, `identity_removed`, `trust_rule_changed`, `trust_rule_removed`), with the `connections` it closed; or the reaper closed the `connections` of sign-ins no longer live, which no request had closed (`reason`: `swept`, no `grant`). A disabled principal's sign-ins end with its connections, which `conn.dropped` counts |
+| `signin.legacy_alg` | warn | A signature in ES256, which is to be refused ([Moving off ES256](#moving-off-es256)): a sign-in's DPoP proof, at its grant and then at most once an hour at the connections it makes (`signed` `dpop`), or a provider's ID token or a platform's workload token at a sign-in (`id_token`, `workload_token`); with `principal`, `provider`, `grant` and `alg` |
 | `signin.announce_failed` | error | A sign-in could not be announced in the inbox of one of its principal's projects (`principal`, `grant`, and `project` when it was one project's store), which could not be opened or written. The sign-in stands, and the audit stream has it |
 | `signin.provider_failed` | warn | A provider's discovery document, keys or token endpoint could not be reached or read (`provider`, `err`), sampled per provider. Sign-ins at it fail until it answers; `aries admin status` shows the failure |
 | `signin.provider_reloaded` | info | At a `SIGHUP`, a provider's files (`client_secret_file`, `ca_file`, `jwks_file`) were read again, and it uses them from its next request (`provider`) |

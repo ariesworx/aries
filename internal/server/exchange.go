@@ -148,7 +148,7 @@ func (a *authServer) exchange(rw http.ResponseWriter, r *http.Request) {
 		oauthError(rw, status, code, perr)
 		return
 	}
-	if !a.grantWorkload(rw, r, p, claims, proof.JKT, resource) {
+	if !a.grantWorkload(rw, r, p, claims, proof, resource) {
 		// Refused for the server's sake, not the token's: the job may
 		// send the same token again.
 		a.spent.release(key)
@@ -223,7 +223,8 @@ func (a *authServer) spendWorkload(p *oidc.Workload, subject string, c *oidc.Cla
 //
 // It reports false when the refusal was the server's (busy, unavailable),
 // not the token's, so that the token may be sent again.
-func (a *authServer) grantWorkload(rw http.ResponseWriter, r *http.Request, p *oidc.Workload, c *oidc.Claims, jkt, resource string) bool {
+func (a *authServer) grantWorkload(rw http.ResponseWriter, r *http.Request, p *oidc.Workload, c *oidc.Claims, proof dpop.Verified, resource string) bool {
+	jkt := proof.JKT
 	machine := cmp.Or(r.PostForm.Get("machine"), "unknown")
 	if !validActorPart(machine) || len(machine) > 255 {
 		machine = "unknown"
@@ -254,6 +255,8 @@ func (a *authServer) grantWorkload(rw http.ResponseWriter, r *http.Request, p *o
 	a.s.Audit(r.Context())
 	a.s.cfg.Logger.InfoContext(r.Context(), "signed in", "event", logs.SignInGranted, "principal", g.Principal, "provider", g.Provider,
 		"grant", g.ID, "flow", g.Flow, logs.KeyTrustRule, rule.Name)
+	a.legacyAlgOnce(r.Context(), proof.Alg, g.Principal, g.Provider, g.ID)
+	a.legacyAlg(r.Context(), "workload_token", c.Alg, g.Principal, g.Provider, g.ID)
 	writeJSON(rw, http.StatusOK, map[string]any{
 		"access_token": tok, "issued_token_type": tokenTypeAccess, "token_type": "DPoP", "expires_in": int(g.EndsAt.Sub(a.now()).Seconds()),
 		"expires_at": g.EndsAt.Format(time.RFC3339), "scope": strings.Join(g.Scopes, " "),

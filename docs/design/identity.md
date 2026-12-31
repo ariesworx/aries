@@ -287,7 +287,7 @@ That is expected. Copy the whole address from its address bar and paste it here:
 - Settings pin, per provider: the issuer (exact string), the audience (the client id), the claim that is the subject, and `require` (claims that must equal given values: `hd` for Google, `tid` for Entra).
 - The discovery document's `issuer` must equal the setting exactly, and every endpoint must be `https`.
 - Signing keys come from `jwks_uri`, are cached, and are fetched again only for an unknown key id, at most once a minute (`login.jwks_refetch`), so a stranger with made-up key ids cannot make the server fetch at will (`TestRefetchIsBounded`). At most 32 keys and 64 KiB; a key marked `"use":"enc"` is never a signing key (Keycloak publishes one, Measured).
-- Algorithms RS256 and ES256 only; `none`, the HMAC family and any `crit` header refused; RSA under 2,048 bits refused; the header's algorithm must agree with the key's type.
+- Algorithms RS256 and ES256 only; `none`, the HMAC family and any `crit` header refused; RSA under 2,048 bits refused; the header's algorithm must agree with the key's type. As built, 31 Dec 2026 (the post-quantum plan's P3, R1): ES384 too, with a P-384 key, and the curve must agree with the algorithm; a token signed ES256 is logged as `signin.legacy_alg`, and is refused from 31 March 2027.
 - `iss` exact; `aud` contains the client id; with several audiences, `azp` equals it; `exp` not past and `iat` not ahead, each with `login.skew` (30 seconds); `iat` within `login.max_token_age` (10 minutes); `nonce` equal to the one the server recomputes from its challenge and the key; `auth_time` within `login.fresh_auth`.
 - All on the store's time (rule 19).
 

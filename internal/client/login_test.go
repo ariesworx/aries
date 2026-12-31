@@ -1,6 +1,7 @@
 package client
 
 import (
+	"crypto/elliptic"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
@@ -42,7 +43,7 @@ func newFakeAS(t *testing.T) (*fakeAS, *Config) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /.well-known/aries", func(w http.ResponseWriter, _ *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"version": "test", "transports": []string{"https"}, "auth": []string{"key", "signin"},
-			"providers": []map[string]string{{"name": "corp", "kind": "oidc"}, {"name": "other", "kind": "oidc"}}})
+			"providers": []map[string]string{{"name": "corp", "kind": "oidc"}, {"name": "other", "kind": "oidc"}}, "dpop_algs": []string{"ES384", "ES256"}})
 	})
 	mux.HandleFunc("GET /oauth/authorize", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
@@ -126,9 +127,13 @@ func TestLogin(t *testing.T) {
 		t.Fatalf("FetchServerInfo = %+v, want two providers, corp first", info)
 	}
 	const redirect = "http://127.0.0.1:53682/callback"
-	l, err := StartLogin(cfg, "corp", redirect)
+	l, err := StartLogin(cfg, info, "corp", redirect)
 	if err != nil {
 		t.Fatalf("StartLogin = %v", err)
+	}
+	// The stand-in lists ES384 first, so the sign-in's key is P-384.
+	if l.key == nil || l.key.Curve != elliptic.P384() {
+		t.Errorf("StartLogin's key = %v, want P-384 for a server that lists ES384", l.key)
 	}
 	if strings.Contains(l.URL, l.verifier) || !strings.HasPrefix(l.URL, f.url+"/oauth/authorize?") {
 		t.Fatalf("StartLogin's URL = %s, want the server's authorization endpoint, never the verifier", l.URL)
@@ -153,11 +158,54 @@ func TestLogin(t *testing.T) {
 	}
 }
 
+// TestLoginKeyByAlgs: the sign-in's DPoP key follows the server's
+// dpop_algs: P-384 where it lists ES384, P-256 where it lists ES256
+// alone or nothing (a server older than ES384, whose sign-in still
+// completes), algorithms this aries does not know passed over, and a
+// list with neither refused before the browser is sent anywhere.
+func TestLoginKeyByAlgs(t *testing.T) {
+	t.Parallel()
+	f, cfg := newFakeAS(t)
+	const redirect = "http://127.0.0.1:53682/callback"
+	for _, tc := range []struct {
+		name string
+		info *ServerInfo
+		want elliptic.Curve
+	}{
+		{"no server info", nil, elliptic.P256()},
+		{"an older server, with no dpop_algs", &ServerInfo{}, elliptic.P256()},
+		{"ES256 alone", &ServerInfo{DPoPAlgs: []string{"ES256"}}, elliptic.P256()},
+		{"ES384 and ES256", &ServerInfo{DPoPAlgs: []string{"ES384", "ES256"}}, elliptic.P384()},
+		{"an unknown one first", &ServerInfo{DPoPAlgs: []string{"ML-DSA-65", "ES384", "ES256"}}, elliptic.P384()},
+		{"an unknown one beside ES256", &ServerInfo{DPoPAlgs: []string{"ML-DSA-65", "ES256"}}, elliptic.P256()},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Serial: the stand-in issues one code, code-1, which each
+			// sign-in spends in turn.
+			l, err := StartLogin(cfg, tc.info, "corp", redirect)
+			if err != nil || l.key.Curve != tc.want {
+				t.Fatalf("StartLogin = %v; want a %s key", err, tc.want.Params().Name)
+			}
+			if tc.want == elliptic.P256() {
+				s, err := l.Finish(t.Context(), follow(t, f, l.URL, redirect), "laptop", "loopback")
+				if err != nil || s.Key.Curve != elliptic.P256() {
+					t.Errorf("Finish = %v, %v; want the sign-in, with its P-256 key", s, err)
+				}
+			}
+		})
+	}
+	_, err := StartLogin(cfg, &ServerInfo{DPoPAlgs: []string{"ML-DSA-65", "EdDSA"}}, "corp", redirect)
+	var perr *proto.Error
+	if !errors.As(err, &perr) || perr.Code != proto.CodeVersion || !strings.Contains(perr.Fix, "upgrade") || !strings.Contains(perr.Message, "ES384 or ES256") {
+		t.Errorf("StartLogin(a server that takes neither ES384 nor ES256) = %v, want refused version, with a fix to upgrade", err)
+	}
+}
+
 func TestLoginFinishRefuses(t *testing.T) {
 	t.Parallel()
 	f, cfg := newFakeAS(t)
 	const redirect = "http://127.0.0.1:53682/callback"
-	l, err := StartLogin(cfg, "corp", redirect)
+	l, err := StartLogin(cfg, nil, "corp", redirect)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -201,7 +249,7 @@ func TestLoginCallbackQuotesRefusal(t *testing.T) {
 	t.Parallel()
 	f, cfg := newFakeAS(t)
 	const redirect = "http://127.0.0.1:53682/callback"
-	l, err := StartLogin(cfg, "corp", redirect)
+	l, err := StartLogin(cfg, nil, "corp", redirect)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -236,7 +284,7 @@ func TestLoginRefusalCarriesFix(t *testing.T) {
 	f, cfg := newFakeAS(t)
 	f.refuse = proto.Errf(proto.CodeForbidden, "ask an admin of your project to invite this address", "no invitation for this address at corp")
 	const redirect = "http://127.0.0.1:53682/callback"
-	l, err := StartLogin(cfg, "corp", redirect)
+	l, err := StartLogin(cfg, nil, "corp", redirect)
 	if err != nil {
 		t.Fatal(err)
 	}

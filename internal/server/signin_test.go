@@ -2,6 +2,7 @@ package server
 
 import (
 	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/tls"
@@ -9,6 +10,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptrace"
@@ -75,7 +77,15 @@ func newLimitedSignInWorld(t *testing.T, lim Limits, edit func(*oidctest.Issuer,
 func newSignInWorldWith(t *testing.T, lim Limits, edit func(*oidctest.Issuer, *oidc.Settings, *Login), tel *telemetry.Telemetry, https func(*HTTPS),
 	more func(*Config), admins ...string) *signInWorld {
 	t.Helper()
-	iss := oidctest.New(t)
+	return newSignInWorldOf(t, nil, lim, edit, tel, https, more, admins...)
+}
+
+// newSignInWorldOf is newSignInWorldWith whose provider is started with
+// opts, such as oidctest.ES384.
+func newSignInWorldOf(t *testing.T, opts []oidctest.Option, lim Limits, edit func(*oidctest.Issuer, *oidc.Settings, *Login), tel *telemetry.Telemetry, https func(*HTTPS),
+	more func(*Config), admins ...string) *signInWorld {
+	t.Helper()
+	iss := oidctest.New(t, opts...)
 	// The world's time is not the wall clock's (rule 19): what it dates
 	// by the wall clock is refused on every run, not only on a slow one.
 	clk := newClock()
@@ -343,11 +353,109 @@ func TestSignIn(t *testing.T) {
 	if !strings.Contains(w.log.String(), "event=signin.granted") {
 		t.Errorf("the log has no signin.granted line:\n%s", w.log.String())
 	}
+	// The stand-in provider signs ES256, which is reported (PQ-5); the
+	// proofs are ES384, which are not.
+	if log := w.log.String(); !regexp.MustCompile(`event=signin.legacy_alg principal=alice provider=\S+ grant=g-\w+ signed=id_token alg=ES256`).MatchString(log) ||
+		strings.Contains(log, "signed=dpop") {
+		t.Errorf("the log has no signin.legacy_alg line for the provider's ES256 token, or has one for an ES384 proof:\n%s", log)
+	}
 	// The audit stream has the binding and the grant, each the person's.
 	for _, ev := range []string{"audit.identity.bind", "audit.signin.grant"} {
 		if !regexp.MustCompile(`event=` + regexp.QuoteMeta(ev) + ` audit=true .* principal=alice session=signin .* subject=alice`).MatchString(w.log.String()) {
 			t.Errorf("the audit stream has no %s line for alice, as subject:\n%s", ev, w.log.String())
 		}
+	}
+}
+
+// TestSignInP256: a sign-in an older aries makes with a P-256 key
+// (ES256) is granted and connects, until R2 refuses it
+// (docs/design/pqc.md §5.4), and is logged by its principal, provider
+// and sign-in, so that the operator finds whom to have sign in again:
+// at its grant, and then at most once a legacyWindow at its
+// connections, which an agent makes for every tool call.
+func TestSignInP256(t *testing.T) {
+	t.Parallel()
+	w := newSignInWorld(t, nil)
+	a := newAttempt(t)
+	k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.key = k
+	ans := w.mustSignIn(t, a)
+	line := regexp.MustCompile(`level=WARN .*event=signin.legacy_alg principal=alice provider=\S+ grant=` + regexp.QuoteMeta(ans.Grant) + ` signed=dpop alg=ES256`)
+	if n := len(line.FindAllString(w.log.String(), -1)); n != 1 {
+		t.Errorf("the log has %d signin.legacy_alg lines for the ES256 proof at the grant, want 1:\n%s", n, w.log.String())
+	}
+	connect := func() {
+		t.Helper()
+		c, perr := w.connectWith(t, a, ans.AccessToken, "")
+		if perr != nil {
+			t.Fatalf("connect with a P-256 sign-in = %v, want it accepted until R2", perr)
+		}
+		if wel := helloAs(t, c, proto.CLISession); wel.Err != nil || wel.Principal != "alice" {
+			t.Fatalf("the welcome = %+v, %v; want alice's", wel, wel.Err)
+		}
+	}
+	// Connections within the window after the grant log nothing more.
+	connect()
+	connect()
+	if n := len(line.FindAllString(w.log.String(), -1)); n != 1 {
+		t.Errorf("the log has %d signin.legacy_alg lines after two connections within %s of the grant, want the grant's alone:\n%s", n, legacyWindow, w.log.String())
+	}
+	// The first connection past the window logs it again, once.
+	w.clk.advance(legacyWindow)
+	connect()
+	connect()
+	if n := len(line.FindAllString(w.log.String(), -1)); n != 2 {
+		t.Errorf("the log has %d signin.legacy_alg lines after two connections a window on, want 2:\n%s", n, w.log.String())
+	}
+}
+
+// A provider that signs ES384, with a sign-in proving ES384, logs no
+// signin.legacy_alg line at all.
+func TestSignInES384Provider(t *testing.T) {
+	t.Parallel()
+	w := newSignInWorldOf(t, []oidctest.Option{oidctest.ES384()}, Limits{}, nil, nil, nil, nil)
+	a := newAttempt(t)
+	ans := w.mustSignIn(t, a)
+	c, perr := w.connectWith(t, a, ans.AccessToken, "")
+	if perr != nil {
+		t.Fatalf("connect = %v", perr)
+	}
+	if wel := helloAs(t, c, proto.CLISession); wel.Err != nil || wel.Principal != "alice" {
+		t.Fatalf("the welcome = %+v, %v; want alice's", wel, wel.Err)
+	}
+	if log := w.log.String(); !strings.Contains(log, "event=signin.granted") || strings.Contains(log, "signin.legacy_alg") {
+		t.Errorf("the log of an ES384 sign-in at an ES384 provider has a signin.legacy_alg line, or no grant:\n%s", log)
+	}
+}
+
+// legacyAlgOnce's memory is bounded: past maxLegacySeen, sign-ins
+// logged a window ago are forgotten first, and then all.
+func TestLegacyAlgOnceBounded(t *testing.T) {
+	t.Parallel()
+	w := newSignInWorld(t, nil)
+	a := w.auth
+	ctx := t.Context()
+	for i := range maxLegacySeen {
+		a.legacyAlgOnce(ctx, "ES256", "alice", "corp", fmt.Sprint("g-old-", i))
+	}
+	w.clk.advance(legacyWindow)
+	a.legacyAlgOnce(ctx, "ES256", "alice", "corp", "g-new")
+	if n := len(a.legacySeen); n != 1 {
+		t.Errorf("legacySeen holds %d sign-ins once full and a window on, want the new one alone", n)
+	}
+	for i := range maxLegacySeen - 1 {
+		a.legacyAlgOnce(ctx, "ES256", "alice", "corp", fmt.Sprint("g-more-", i))
+	}
+	a.legacyAlgOnce(ctx, "ES256", "alice", "corp", "g-last")
+	if n := len(a.legacySeen); n > maxLegacySeen {
+		t.Errorf("legacySeen holds %d sign-ins, over its bound %d", n, maxLegacySeen)
+	}
+	a.legacyAlgOnce(ctx, "ES384", "alice", "corp", "g-384")
+	if _, ok := a.legacySeen["g-384"]; ok {
+		t.Error("legacyAlgOnce remembered an ES384 proof, which it never logs")
 	}
 }
 

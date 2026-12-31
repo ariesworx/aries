@@ -4,6 +4,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/rsa"
 	"encoding/json"
@@ -22,8 +23,16 @@ func signer(t *testing.T, kind string) ssh.Signer {
 		_, key, err = ed25519.GenerateKey(rand.Reader)
 	case "ecdsa":
 		key, err = ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	case "ecdsa-p384":
+		key, err = ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+	case "mldsa-65":
+		key, err = mldsa.GenerateKey(mldsa.MLDSA65())
+	case "mldsa-87":
+		key, err = mldsa.GenerateKey(mldsa.MLDSA87())
 	case "rsa":
 		key, err = rsa.GenerateKey(rand.Reader, 2048)
+	default:
+		t.Fatalf("no test key of kind %q", kind)
 	}
 	if err != nil {
 		t.Fatal(err)
@@ -37,10 +46,15 @@ func signer(t *testing.T, kind string) ssh.Signer {
 
 const serverURL = "https://aries.example.com"
 
+// kinds are the key types a proof is tested with: those a person holds
+// today, and P-384 and ML-DSA, which they move to before Ed25519 and
+// P-256 are refused (docs/design/pqc.md §5.4).
+var kinds = []string{"ed25519", "ecdsa", "ecdsa-p384", "mldsa-65", "mldsa-87", "rsa"}
+
 func TestSignVerify(t *testing.T) {
 	t.Parallel()
 	nonce := NewNonce()
-	for _, kind := range []string{"ed25519", "ecdsa", "rsa"} {
+	for _, kind := range kinds {
 		t.Run(kind, func(t *testing.T) {
 			t.Parallel()
 			s := signer(t, kind)
@@ -320,6 +334,19 @@ func TestVerifyAlgorithms(t *testing.T) {
 	}
 	if err := Verify(rsaKey.PublicKey(), serverURL, nonce, good); err == nil {
 		t.Error("Verify of an ECDSA signature for an RSA key = nil, want a refusal")
+	}
+	// An ML-DSA-65 signature under an ML-DSA-87 key's name, and a P-256
+	// signature for a P-384 key: each refused for its format.
+	m65, m87 := signer(t, "mldsa-65"), signer(t, "mldsa-87")
+	sig65, err := Sign(m65, serverURL, nonce)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Verify(m87.PublicKey(), serverURL, nonce, sig65); err == nil || !strings.Contains(err.Error(), "by a key of type") {
+		t.Errorf("Verify of an ML-DSA-65 proof for an ML-DSA-87 key = %v, want refused for its format", err)
+	}
+	if err := Verify(signer(t, "ecdsa-p384").PublicKey(), serverURL, nonce, good); err == nil || !strings.Contains(err.Error(), "by a key of type") {
+		t.Errorf("Verify of a P-256 proof for a P-384 key = %v, want refused for its format", err)
 	}
 }
 
