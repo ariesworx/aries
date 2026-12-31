@@ -1,73 +1,4 @@
 {
-  "algs": [
-    "ES384",
-    "ES256"
-  ],
-  "es256_older_server": {
-    "alg": "ES256",
-    "curve": "P-256",
-    "jwk": {
-      "kty": "EC",
-      "crv": "P-256",
-      "x": "XguIlVR4dS8gtSyG9892pqL2XjUCk7CbW8SK_hLvbYg",
-      "y": "iPzgvd2drC16UiyoRctAChG0FQKKH4PjbZcQS9NQXik"
-    },
-    "proofs": [
-      {
-        "ath": "Z1P3Ll-e0JrOBqzfbrTXjd9Z_l-iiW1obnZMWdV1w1s",
-        "claims": {
-          "ath": "Z1P3Ll-e0JrOBqzfbrTXjd9Z_l-iiW1obnZMWdV1w1s",
-          "htm": "GET",
-          "htu": "https://aries.example.com/v1/connect",
-          "iat": 1798718400,
-          "jti": "example-jti-connect"
-        },
-        "header": {
-          "alg": "ES256",
-          "jwk": {
-            "kty": "EC",
-            "crv": "P-256",
-            "x": "XguIlVR4dS8gtSyG9892pqL2XjUCk7CbW8SK_hLvbYg",
-            "y": "iPzgvd2drC16UiyoRctAChG0FQKKH4PjbZcQS9NQXik"
-          },
-          "typ": "dpop+jwt"
-        },
-        "htm": "GET",
-        "htu": "https://aries.example.com/v1/connect",
-        "iat": 1798718400,
-        "jti": "example-jti-connect",
-        "name": "websocket_upgrade",
-        "token": "example-access-token"
-      },
-      {
-        "ath": "",
-        "claims": {
-          "htm": "POST",
-          "htu": "https://aries.example.com/oauth/token",
-          "iat": 1798718400,
-          "jti": "example-jti-token"
-        },
-        "header": {
-          "alg": "ES256",
-          "jwk": {
-            "kty": "EC",
-            "crv": "P-256",
-            "x": "XguIlVR4dS8gtSyG9892pqL2XjUCk7CbW8SK_hLvbYg",
-            "y": "iPzgvd2drC16UiyoRctAChG0FQKKH4PjbZcQS9NQXik"
-          },
-          "typ": "dpop+jwt"
-        },
-        "htm": "POST",
-        "htu": "https://aries.example.com/oauth/token",
-        "iat": 1798718400,
-        "jti": "example-jti-token",
-        "name": "token_exchange",
-        "token": ""
-      }
-    ],
-    "thumbprint": "0tgE_M7kgxaW9hPc_EjxtYsyjxMTvBMziW0xTO6tszA",
-    "typ": "dpop+jwt"
-  },
   "es384": {
     "alg": "ES384",
     "curve": "P-384",
@@ -133,7 +64,17 @@
     "thumbprint": "BYC9SC5AUhy9e5rOGGUDZyaGwvcn4ZQ8rFyDg0-v1cQ",
     "typ": "dpop+jwt"
   },
-  "note": "Main accepts ES384 with a P-384 key and ES256 with a P-256 key. The SDK signs ES384 when the server lists it. ECDSA signatures are randomized, so the fixture holds proof inputs, not a signed proof.",
+  "note": "The SDK always signs DPoP with ES384 and a P-384 key. There is no ES256 fallback. The aries CLI's own behavior is unchanged. ECDSA signatures are randomized, so the fixture holds proof inputs, not a signed proof.",
+  "refusal": {
+    "before": "credentials",
+    "error": {
+      "c": "auth",
+      "m": "the server does not list ES384 for DPoP",
+      "fix": "upgrade the server to a release that lists ES384 in /.well-known/aries dpop_algs"
+    },
+    "when": "dpop_algs on /.well-known/aries, or dpop_signing_alg_values_supported, is absent or does not list ES384"
+  },
+  "sdk_alg": "ES384",
   "workload_exchange": {
     "form": {
       "grant_type": "urn:ietf:params:oauth:grant-type:token-exchange",

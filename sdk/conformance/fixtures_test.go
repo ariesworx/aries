@@ -71,6 +71,16 @@ func TestFixturesHoldP384AndHarnessNames(t *testing.T) {
 	if !strings.Contains(dpopFix, `"ES384"`) || !strings.Contains(dpopFix, `"P-384"`) {
 		t.Error("dpop.json has no ES384 P-384 proof inputs")
 	}
+	if strings.Contains(dpopFix, `"ES256"`) || strings.Contains(dpopFix, `"P-256"`) {
+		t.Error("dpop.json still has ES256 inputs on the SDK path")
+	}
+	if !strings.Contains(dpopFix, "the server does not list ES384 for DPoP") {
+		t.Error("dpop.json has no refusal when ES384 is not listed")
+	}
+	tlsFix := readFixture(t, "tls-policy.json")
+	if !strings.Contains(tlsFix, "X25519MLKEM768") || !strings.Contains(tlsFix, "strict") {
+		t.Error("tls-policy.json has no strict hybrid TLS policy")
+	}
 	hello := readFixture(t, "hello-welcome.json")
 	harnesses := readFixture(t, "harnesses.json")
 	for _, h := range SDKHarnesses {
@@ -94,6 +104,7 @@ func fixtures(t *testing.T) []fixture {
 		{"hello-welcome.json", helloWelcome(t)},
 		{"key-proof.json", keyProof(t)},
 		{"dpop.json", dpopInputs(t)},
+		{"tls-policy.json", tlsPolicy()},
 		{"ops.json", ops(t)},
 		{"errors.json", errorCodes()},
 		{"idempotency.json", idempotency()},
@@ -291,16 +302,6 @@ func parseP384(t *testing.T, fill byte) *ecdsa.PrivateKey {
 	return k
 }
 
-func p256Key(t *testing.T) *ecdsa.PrivateKey {
-	t.Helper()
-	raw := bytes.Repeat([]byte{0x24}, 32)
-	k, err := ecdsa.ParseRawPrivateKey(elliptic.P256(), raw)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return k
-}
-
 func dpopInputs(t *testing.T) any {
 	t.Helper()
 	token := "example-access-token"
@@ -309,11 +310,18 @@ func dpopInputs(t *testing.T) any {
 	iat := time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC).Unix()
 	connect := serverURL + keyproof.ConnectPath
 	tokenURL := serverURL + "/oauth/token"
+	refuse := proto.Errf(proto.CodeAuth,
+		"upgrade the server to a release that lists ES384 in /.well-known/aries dpop_algs",
+		"the server does not list ES384 for DPoP")
 	return map[string]any{
-		"note":               "Main accepts ES384 with a P-384 key and ES256 with a P-256 key. The SDK signs ES384 when the server lists it. ECDSA signatures are randomized, so the fixture holds proof inputs, not a signed proof.",
-		"algs":               dpop.Algs(),
-		"es384":              dpopAlgInputs(t, p384DPoPKey(t), jose.AlgES384, "P-384", token, ath, iat, connect, tokenURL),
-		"es256_older_server": dpopAlgInputs(t, p256Key(t), jose.AlgES256, "P-256", token, ath, iat, connect, tokenURL),
+		"note":    "The SDK always signs DPoP with ES384 and a P-384 key. There is no ES256 fallback. The aries CLI's own behavior is unchanged. ECDSA signatures are randomized, so the fixture holds proof inputs, not a signed proof.",
+		"sdk_alg": jose.AlgES384,
+		"es384":   dpopAlgInputs(t, p384DPoPKey(t), jose.AlgES384, "P-384", token, ath, iat, connect, tokenURL),
+		"refusal": map[string]any{
+			"when":   "dpop_algs on /.well-known/aries, or dpop_signing_alg_values_supported, is absent or does not list ES384",
+			"before": "credentials",
+			"error":  refuse,
+		},
 		"workload_exchange": map[string]any{
 			"method": "POST",
 			"url":    tokenURL,
@@ -325,6 +333,36 @@ func dpopInputs(t *testing.T) any {
 				"machine":            machine,
 			},
 			"kinds": []string{"github-actions", "google", "azure"},
+		},
+	}
+}
+
+func tlsPolicy() any {
+	return map[string]any{
+		"strict_from": "2027-03-31",
+		"default": map[string]any{
+			"when":        "before 2027-03-31, unless the caller opts into strict mode",
+			"offer":       []string{"X25519MLKEM768", "X25519"},
+			"tls":         "1.3",
+			"after":       "handshake, before credentials or requests",
+			"hybrid":      "X25519MLKEM768",
+			"unconfirmed": "warn and proceed",
+			"other_group": "warn and proceed",
+			"confirmed":   "proceed",
+		},
+		"strict": map[string]any{
+			"when":                 "from 2027-03-31, or when a caller opts in earlier",
+			"offer":                []string{"X25519MLKEM768"},
+			"tls":                  "1.3",
+			"success":              "hybrid by construction",
+			"failure":              "refuse before credentials or requests",
+			"node_empty_ephemeral": "does not matter: the only offered group is X25519MLKEM768",
+		},
+		"runtime_check": map[string]any{
+			"python":       "pyOpenSSL get_group_name(); a missing or other name is unconfirmed",
+			"node_24_19":   "getEphemeralKeyInfo().name; X25519MLKEM768 confirms the hybrid",
+			"node_empty":   "getEphemeralKeyInfo() returns {}; in default mode that is unconfirmed",
+			"node_too_old": "Node 22.0-22.19 and 24.0-24.4 do not negotiate X25519MLKEM768",
 		},
 	}
 }
