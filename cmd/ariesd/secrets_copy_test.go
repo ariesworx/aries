@@ -16,11 +16,11 @@ func secretVolume(t *testing.T, files map[string]string) string {
 	t.Helper()
 	vol := t.TempDir()
 	ts := filepath.Join(vol, "..2026_12_31_10_00_00.000000001")
-	if err := os.Mkdir(ts, 0o755); err != nil {
+	if err := os.Mkdir(ts, 0o755); err != nil { //nolint:gosec // kubelet's mode for a Secret volume's directory
 		t.Fatal(err)
 	}
 	for name, body := range files {
-		if err := os.WriteFile(filepath.Join(ts, name), []byte(body), 0o440); err != nil {
+		if err := os.WriteFile(filepath.Join(ts, name), []byte(body), 0o440); err != nil { //nolint:gosec // a Secret's file under fsGroup, the mode the copy exists for
 			t.Fatal(err)
 		}
 	}
@@ -42,7 +42,7 @@ func runSecrets(args ...string) (string, string, error) {
 }
 
 const (
-	tlsKeyBody   = "-----BEGIN EC PRIVATE KEY-----\ninvented-key-7f3a9c\n-----END EC PRIVATE KEY-----\n"
+	tlsKeyBody   = "-----BEGIN EC PRIVATE KEY-----\ninvented-key-7f3a9c\n-----END EC PRIVATE KEY-----\n" //nolint:gosec // invented, the test greps for it
 	tlsCertBody  = "-----BEGIN CERTIFICATE-----\ninvented-cert-1b2c\n-----END CERTIFICATE-----\n"
 	standInBody  = "invented-stand-in-key-0e9d8c7b6a5f4e3d2c1b0a99"
 	copiedSuffix = "copied"
@@ -74,7 +74,7 @@ func TestSecretsCopy(t *testing.T) {
 		if !fi.Mode().IsRegular() || fi.Mode().Perm() != 0o600 {
 			t.Errorf("%s: mode %v, want a regular file 0600", p, fi.Mode())
 		}
-		got, err := os.ReadFile(p)
+		got, err := os.ReadFile(p) //nolint:gosec // the test's own temporary file
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -113,7 +113,7 @@ func TestSecretsCopyRerun(t *testing.T) {
 	if _, _, err := runSecrets("copy", "--to", to, filepath.Join(second, "tls.key")); err != nil {
 		t.Fatalf("second run: %v", err)
 	}
-	got, err := os.ReadFile(filepath.Join(to, "tls.key"))
+	got, err := os.ReadFile(filepath.Join(to, "tls.key")) //nolint:gosec // the test's own temporary file
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,10 +193,10 @@ func TestSecretsCopyRefuses(t *testing.T) {
 			name: "a destination others may enter",
 			setup: func(t *testing.T) (string, []string) {
 				to := filepath.Join(t.TempDir(), "secrets")
-				if err := os.Mkdir(to, 0o755); err != nil {
+				if err := os.Mkdir(to, 0o755); err != nil { //nolint:gosec // the mode the copy refuses
 					t.Fatal(err)
 				}
-				if err := os.Chmod(to, 0o755); err != nil {
+				if err := os.Chmod(to, 0o755); err != nil { //nolint:gosec // past the umask
 					t.Fatal(err)
 				}
 				vol := secretVolume(t, map[string]string{"tls.key": "k"})

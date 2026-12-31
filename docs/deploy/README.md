@@ -39,7 +39,8 @@ and one downloaded file, use the [Quickstart](../quickstart.md). To
 test a branch, use the [Docker test server](docker.md), built from a
 checkout. Neither is a deployment.
 A release also publishes a [production ariesd image](ariesd-image.md)
-for `linux/amd64` and `linux/arm64`.
+for `linux/amd64` and `linux/arm64`, which the
+[Kubernetes](kubernetes.md) chart runs by digest, tested on kind.
 
 ## What every deployment shares
 

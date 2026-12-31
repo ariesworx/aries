@@ -1,0 +1,19 @@
+ariesd runs as {{ include "aries.fullname" . }} in {{ .Release.Namespace }}, one Recreate replica,
+serving {{ include "aries.publicUrls" . }} over HTTPS.
+
+Watch it start (the startup probe allows {{ mul .Values.probes.startup.periodSeconds .Values.probes.startup.failureThreshold }}s for its migrations):
+
+  kubectl -n {{ .Release.Namespace }} rollout status deployment/{{ include "aries.fullname" . }}
+  kubectl -n {{ .Release.Namespace }} logs deployment/{{ include "aries.fullname" . }} -c ariesd
+
+The stand-in key's Secret, {{ .Values.principalsKey.secretName }}, must outlive every pod and
+every upgrade; a new key makes every live claim and lock someone else's.
+If it does not exist yet, make it once, before the pod starts:
+
+  kubectl -n {{ .Release.Namespace }} create secret generic {{ .Values.principalsKey.secretName }} \
+    --from-file={{ .Values.principalsKey.key }}=<(openssl rand -hex 32)
+
+A server of many projects starts only once `ariesd control init` has made
+the control store ({{ .Values.controlSchema }}) and adopted the first project
+(docs/server.md, Serving many projects). Until then the pod restarts with
+the refusal in its log.

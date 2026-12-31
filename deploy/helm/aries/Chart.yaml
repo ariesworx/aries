@@ -1,0 +1,14 @@
+apiVersion: v2
+name: aries
+description: >-
+  ariesd, the Aries server, as one Recreate replica over HTTPS, with
+  Postgres external (docs/deploy/kubernetes.md).
+type: application
+# The chart's own version. appVersion is left unset until a release
+# publishes an image the chart can pin by digest (docs/design/kubernetes.md
+# §11, D9): the image is named by image.digest, never by a tag.
+version: 0.1.0
+kubeVersion: ">=1.30.0-0"
+home: https://github.com/ariesworx/aries
+sources:
+  - https://github.com/ariesworx/aries

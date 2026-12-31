@@ -1,0 +1,176 @@
+{{- if ne (int .Values.replicas) 1 -}}
+{{- fail "replicas must be 1: ariesd is the one writer of each schema, and a second replica fails at start (docs/design/kubernetes.md §2)" -}}
+{{- end -}}
+{{- if not .Values.dsn.secretName -}}
+{{- fail "dsn.secretName is required: a Secret whose key dsn.key holds the postgres:// URL" -}}
+{{- end -}}
+{{- if not .Values.principalsKey.secretName -}}
+{{- fail "principalsKey.secretName is required: make it with `kubectl create secret generic NAME --from-file=principals.key=<(openssl rand -hex 32)` (docs/deploy/kubernetes.md)" -}}
+{{- end -}}
+{{- if and (eq .Values.appArmor.type "Localhost") (not .Values.appArmor.localhostProfile) -}}
+{{- fail "appArmor.localhostProfile is required with appArmor.type Localhost: a profile the nodes have loaded" -}}
+{{- end -}}
+{{- $secrets := include "aries.secretsDir" . -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "aries.fullname" . }}
+  labels:
+    {{- include "aries.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  # The new pod starts once the old one has stopped and freed the
+  # writer's lock; a rolling update would start it beside the old one.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "aries.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "aries.labels" . | nindent 8 }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      annotations:
+        checksum/config: {{ include "aries.config" . | sha256sum }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      automountServiceAccountToken: false   # ariesd calls no Kubernetes API
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        # Makes the Secret volumes readable by the init container; ariesd
+        # itself reads only the copies, which are 0600 and its own.
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        # The copy mode (D3): each Secret's file into a memory emptyDir
+        # at 0600, since ariesd refuses a key others may read.
+        - name: secrets
+          image: {{ include "aries.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - secrets
+            - copy
+            - --to
+            - {{ $secrets }}
+            - /run/secrets/aries/tls/tls.crt
+            - /run/secrets/aries/tls/tls.key
+            - /run/secrets/aries/stand-in/principals.key
+          securityContext:
+            {{- include "aries.containerSecurityContext" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: run
+              mountPath: /run/pod
+            - name: tls
+              mountPath: /run/secrets/aries/tls
+              readOnly: true
+            - name: stand-in
+              mountPath: /run/secrets/aries/stand-in
+              readOnly: true
+      containers:
+        - name: ariesd
+          image: {{ include "aries.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: [serve, --config, /etc/aries/ariesd.yaml]
+          env:
+            - name: ARIESD_DSN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.dsn.secretName }}
+                  key: {{ .Values.dsn.key }}
+            {{- with .Values.env }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          {{- with .Values.envFrom }}
+          envFrom:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          ports:
+            - name: https
+              containerPort: 8443
+              protocol: TCP
+          # Exec probes: the listener answers on loopback alone
+          # (docs/design/kubernetes.md §5).
+          startupProbe:
+            exec:
+              command: {{ include "aries.probeCommand" (list . "live") }}
+            periodSeconds: {{ .Values.probes.startup.periodSeconds }}
+            failureThreshold: {{ .Values.probes.startup.failureThreshold }}
+            timeoutSeconds: {{ .Values.probes.startup.timeoutSeconds }}
+          livenessProbe:
+            exec:
+              command: {{ include "aries.probeCommand" (list . "live") }}
+            periodSeconds: {{ .Values.probes.liveness.periodSeconds }}
+            failureThreshold: {{ .Values.probes.liveness.failureThreshold }}
+            timeoutSeconds: {{ .Values.probes.liveness.timeoutSeconds }}
+          readinessProbe:
+            exec:
+              command: {{ include "aries.probeCommand" (list . "ready") }}
+            periodSeconds: {{ .Values.probes.readiness.periodSeconds }}
+            failureThreshold: {{ .Values.probes.readiness.failureThreshold }}
+            timeoutSeconds: {{ .Values.probes.readiness.timeoutSeconds }}
+          securityContext:
+            {{- include "aries.containerSecurityContext" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/aries
+              readOnly: true
+            - name: run
+              mountPath: /run/pod
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: config
+          configMap:
+            name: {{ include "aries.fullname" . }}
+        # The socket's directory and the copies, each a directory ariesd
+        # makes 0700 below this mount, which is root's and 0777.
+        - name: run
+          emptyDir:
+            medium: Memory
+            sizeLimit: 16Mi
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+        - name: tls
+          secret:
+            secretName: {{ .Values.tls.secretName }}
+            defaultMode: 0440
+            items:
+              - {key: tls.crt, path: tls.crt}
+              - {key: tls.key, path: tls.key}
+        - name: stand-in
+          secret:
+            secretName: {{ .Values.principalsKey.secretName }}
+            defaultMode: 0440
+            items:
+              - {key: {{ .Values.principalsKey.key | quote }}, path: principals.key}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

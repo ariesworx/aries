@@ -75,6 +75,13 @@ golang.org/x/vuln  tools  BSD-3-Clause  2026-10-06  govulncheck, pinned by inter
 # installs its binary by the version string ci.yml pins (docs/design/
 # supply-chain.md, §11), and mise.toml the same version for contributors.
 github.com/golangci/golangci-lint/v2  tools  GPL-3.0  2026-10-06  the linters the gate runs (.golangci.yml); run, never linked
+# Tools a workflow downloads as their release's own file, by the version
+# and SHA-256 its env pins (internal/depcheck, checksumPinned). Not in
+# the gate: kubernetes.yml's kind job alone runs them. Names and release
+# dates checked on the Go module proxy (go list -m); the checksums are
+# the release files', fetched by the maintainer.
+sigs.k8s.io/kind  tools  Apache-2.0  2026-12-31  a Kubernetes cluster in Docker, which the chart's kind job installs deploy/helm/aries on; run, never linked
+helm.sh/helm/v4  tools  Apache-2.0  2026-12-31  installs the chart (deploy/helm/aries) in its kind job, as an operator does; run, never linked
 
 # GitHub Actions, each pinned by a 40-character commit with its version
 # in a comment.

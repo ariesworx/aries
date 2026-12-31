@@ -19,6 +19,16 @@ const toolsModFile = "internal/tools/pin/go.mod"
 // the version ci.yml names (supply-chain.md §11, question 2).
 const golangciLint = "github.com/golangci/golangci-lint/v2"
 
+// checksumPinned are the tools a workflow downloads as their release's
+// own file, pinned by version and SHA-256 in its env, and that no
+// go.mod pins: kind and helm, for the chart's kind job
+// (docs/design/kubernetes.md §11). TestChecksumPins holds each to its
+// workflow's pins.
+var checksumPinned = map[string]struct{ workflow, version, sha256 string }{
+	"sigs.k8s.io/kind": {".github/workflows/kubernetes.yml", "KIND_VERSION", "KIND_SHA256"},
+	"helm.sh/helm/v4":  {".github/workflows/kubernetes.yml", "HELM_VERSION", "HELM_SHA256"},
+}
+
 // modFile is what `go mod edit -json` says of a go.mod.
 type modFile struct {
 	Require []struct {
@@ -87,7 +97,8 @@ func checkDirect(product, tools []string, allow allowlist) []error {
 		switch {
 		case e.linked() && !slices.Contains(product, e.path):
 			errs = append(errs, fmt.Errorf("deps.allow:%d lists %s, which go.mod does not require directly; remove the line", e.line, e.path))
-		case e.scope == scopeTools && e.path != golangciLint && !slices.Contains(product, e.path) && !slices.Contains(tools, e.path):
+		case e.scope == scopeTools && e.path != golangciLint && checksumPinned[e.path].workflow == "" &&
+			!slices.Contains(product, e.path) && !slices.Contains(tools, e.path):
 			errs = append(errs, fmt.Errorf("deps.allow:%d lists %s, which neither go.mod nor %s requires directly; remove the line", e.line, e.path, toolsModFile))
 		}
 	}

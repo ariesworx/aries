@@ -1,0 +1,17 @@
+# The chart's values in the kind job (deploy/helm/ci/kind.sh), a test.
+# image.repository and image.digest are the loaded image's, set by
+# kind.sh; Never, since the image is only in the node.
+image:
+  pullPolicy: Never
+host: aries.example.com
+tls:
+  secretName: aries-tls
+dsn:
+  secretName: aries-dsn
+principalsKey:
+  secretName: aries-stand-in
+admins: [alice]
+config:
+  https:
+    tls:
+      min_version: "1.3"

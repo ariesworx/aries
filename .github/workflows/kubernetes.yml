@@ -1,0 +1,89 @@
+name: kubernetes
+# The chart (deploy/helm/aries, docs/deploy/kubernetes.md) installed on a
+# kind cluster of its own and waited on until its exec probes say ready,
+# every night on main, by hand, and on a pull request that changes the
+# chart or what it runs: deploy/helm/ci/kind.sh. Until a release
+# publishes the ariesd image anonymously, the image is built from the
+# checkout and loaded into the node. Not a required check.
+on:
+  schedule:
+    - cron: '20 5 * * *'  # every day, 05:20 UTC, after quickstart
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - deploy/helm/**
+      - deploy/docker/ariesd.Dockerfile
+      - cmd/ariesd/**
+      - internal/server/settings.go
+      - .github/workflows/kubernetes.yml
+permissions:
+  contents: read
+
+env:
+  # kind and helm, by version and the SHA-256 of the release's own file
+  # (deps.allow, tools); the node image by digest. A pin left empty
+  # fails the job.
+  KIND_VERSION: v0.33.0
+  KIND_SHA256: aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d
+  HELM_VERSION: v4.3.3
+  HELM_SHA256: 6cdf79e68da335e67f615c89c9ff090ff4733dbfef5ee8fd5f93ffbdd7460656
+  KIND_NODE: kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
+
+jobs:
+  kind:
+    runs-on: ubuntu-24.04
+    # Building the image, a cluster, Postgres and one start: a few
+    # minutes. This bounds a hang well past it.
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: kind and helm, pinned by checksum
+        run: |
+          set -eu
+          for pin in KIND_SHA256 HELM_SHA256 KIND_NODE; do
+            eval "v=\${$pin}"
+            [ -n "$v" ] || { echo "::error::$pin is not pinned in kubernetes.yml"; exit 1; }
+          done
+          bin=$RUNNER_TEMP/bin
+          mkdir -p "$bin"
+          cd "$RUNNER_TEMP"
+          curl -fsSLo kind "https://github.com/kubernetes-sigs/kind/releases/download/$KIND_VERSION/kind-linux-amd64"
+          echo "$KIND_SHA256  kind" | sha256sum -c -
+          install -m 0755 kind "$bin/kind"
+          curl -fsSLo helm.tar.gz "https://get.helm.sh/helm-$HELM_VERSION-linux-amd64.tar.gz"
+          echo "$HELM_SHA256  helm.tar.gz" | sha256sum -c -
+          tar -xzf helm.tar.gz linux-amd64/helm
+          install -m 0755 linux-amd64/helm "$bin/helm"
+          echo "$bin" >>"$GITHUB_PATH"
+      - name: The ariesd image from the checkout
+        run: |
+          docker build -q -f deploy/docker/ariesd.Dockerfile \
+            --build-arg VERSION=kind --build-arg "REVISION=$GITHUB_SHA" \
+            -t ariesd-kind:ci .
+      - name: kind.sh
+        run: |
+          set -o pipefail
+          log=$RUNNER_TEMP/kind.log
+          status=0
+          deploy/helm/ci/kind.sh 2>&1 | tee "$log" || status=$?
+          {
+            echo "### kubernetes, kind: $([ "$status" = 0 ] && echo passed || echo "failed ($status)")"
+            echo '```'
+            tail -n 20 "$log"
+            echo '```'
+          } >>"$GITHUB_STEP_SUMMARY"
+          exit "$status"
+      - name: What the cluster says, on a failure
+        if: failure()
+        run: |
+          node=aries-ci-control-plane
+          k() { docker exec "$node" kubectl --kubeconfig /etc/kubernetes/admin.conf "$@" || true; }
+          k -n aries get all,events -o wide
+          k -n aries describe pods
+          k -n aries logs deployment/aries --all-containers --tail=200
+          k -n aries logs job/aries-control-init --all-containers --tail=200
+      - name: Delete the cluster
+        if: always()
+        run: kind delete cluster --name aries-ci || true

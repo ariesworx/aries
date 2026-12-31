@@ -1,0 +1,173 @@
+#!/bin/sh
+# The chart's install on kind, as .github/workflows/kubernetes.yml runs it:
+# a cluster of its own, the throwaway Postgres fixture (postgres.yaml),
+# the Secrets the chart names, the chart from the checkout with the image
+# the job built, `ariesd control init` as a Job (the chart's own hook is
+# a later part, docs/design/kubernetes.md D13), and a wait until the pod
+# is ready by its exec probes. A test, never a recommended setup.
+#
+# Needs kind, helm and docker on PATH; kubectl is the node's own. The
+# image, ARIES_IMAGE (default ariesd-kind:ci), is built and on docker
+# already; KIND_NODE names the node image by digest. Every generated
+# secret is passed on stdin, never in an argv.
+set -eu
+
+cluster=${ARIES_KIND_CLUSTER:-aries-ci}
+image=${ARIES_IMAGE:-ariesd-kind:ci}
+ns=aries
+release=aries
+here=$(cd "$(dirname "$0")" && pwd)
+chart=$here/../aries
+node=$cluster-control-plane
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+chmod 0700 "$work"
+
+die() {
+	printf 'kind.sh: %s\n' "$1" >&2
+	[ -n "${2:-}" ] && printf 'kind.sh: fix: %s\n' "$2" >&2
+	exit 1
+}
+
+for tool in kind helm docker openssl ssh-keygen; do
+	command -v "$tool" >/dev/null 2>&1 || die "$tool is not on PATH" "install it, as kubernetes.yml does"
+done
+case ${KIND_NODE:-} in
+kindest/node:*@sha256:????????????????????????????????????????????????????????????????) ;;
+*) die "KIND_NODE is not a kindest/node image pinned by digest" "set it to the image kind's release notes name, with its @sha256 digest" ;;
+esac
+
+# kubectl is the control plane's own, as root on the node.
+kubectl() { docker exec -i "$node" kubectl --kubeconfig /etc/kubernetes/admin.conf "$@"; }
+
+# secret TYPE NAME KEY=FILE... applies a Secret from files, by stdin.
+secret() {
+	type=$1
+	name=$2
+	shift 2
+	{
+		printf 'apiVersion: v1\nkind: Secret\nmetadata:\n  name: %s\n  namespace: %s\ntype: %s\ndata:\n' "$name" "$ns" "$type"
+		for kv in "$@"; do
+			printf '  %s: %s\n' "${kv%%=*}" "$(base64 -w0 "${kv#*=}")"
+		done
+	} | kubectl apply -f -
+}
+
+kind create cluster --name "$cluster" --image "$KIND_NODE" --wait 120s
+kind get kubeconfig --name "$cluster" >"$work/kubeconfig"
+KUBECONFIG=$work/kubeconfig
+export KUBECONFIG
+kubectl create namespace "$ns"
+
+# The image, loaded into the node, and named by the digest containerd
+# gave it: the chart takes an image by digest alone.
+kind load docker-image "$image" --name "$cluster"
+case $image in
+*/*) ref=docker.io/$image ;;
+*) ref=docker.io/library/$image ;;
+esac
+digest=$(docker exec "$node" ctr -n k8s.io images ls | awk -v ref="$ref" '$1 == ref { print $3 }')
+case $digest in
+sha256:*) ;;
+*) die "no digest for $ref in the node's images" "check that kind load docker-image loaded $image" ;;
+esac
+repository=${ref%:*}
+
+# The fixture's passwords, the DSN, the stand-in key (D15) and a test
+# certificate, P-384 as PQ-0 sets it.
+umask 077
+openssl rand -hex 24 >"$work/superuser"
+openssl rand -hex 24 >"$work/aries"
+printf 'postgres://aries:%s@postgres.%s.svc.cluster.local:5432/aries?sslmode=disable' "$(cat "$work/aries")" "$ns" >"$work/dsn"
+openssl rand -hex 32 >"$work/principals.key"
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-384 -nodes -days 2 \
+	-subj /CN=aries.example.com -addext subjectAltName=DNS:aries.example.com \
+	-keyout "$work/tls.key" -out "$work/tls.crt" 2>/dev/null
+ssh-keygen -q -t ecdsa -b 384 -N '' -C alice -f "$work/alice"
+printf 'restrict,command="/usr/local/bin/ariesd stdio --principal alice" %s\n' "$(cut -d' ' -f1,2 "$work/alice.pub")" >"$work/authorized_keys"
+
+secret Opaque postgres-fixture "superuser=$work/superuser" "aries=$work/aries"
+secret Opaque aries-dsn "dsn=$work/dsn"
+secret Opaque aries-stand-in "principals.key=$work/principals.key"
+secret kubernetes.io/tls aries-tls "tls.crt=$work/tls.crt" "tls.key=$work/tls.key"
+kubectl -n "$ns" create configmap aries-authorized-keys --from-file=authorized_keys=/dev/stdin <"$work/authorized_keys"
+
+kubectl -n "$ns" apply -f - <"$here/postgres.yaml"
+kubectl -n "$ns" rollout status deployment/postgres-fixture --timeout=180s
+
+helm lint "$chart" -f "$here/values.yaml" --set "image.repository=$repository" --set "image.digest=$digest"
+helm template "$release" "$chart" -n "$ns" -f "$here/values.yaml" \
+	--set "image.repository=$repository" --set "image.digest=$digest" >"$work/rendered.yaml"
+# Installed without --wait: a server of many projects starts only once
+# control init has made the control store, which the Job below does
+# with the chart's own config.
+helm install "$release" "$chart" -n "$ns" -f "$here/values.yaml" \
+	--set "image.repository=$repository" --set "image.digest=$digest"
+
+kubectl -n "$ns" apply -f - <<EOF
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: aries-control-init
+spec:
+  backoffLimit: 4
+  template:
+    spec:
+      restartPolicy: OnFailure
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      initContainers:
+        - name: secrets
+          image: $repository@$digest
+          imagePullPolicy: Never
+          args: [secrets, copy, --to, /run/pod/secrets, /run/secrets/aries/tls/tls.crt, /run/secrets/aries/tls/tls.key, /run/secrets/aries/stand-in/principals.key]
+          securityContext: &sc
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: run, mountPath: /run/pod}
+            - {name: tls, mountPath: /run/secrets/aries/tls, readOnly: true}
+            - {name: stand-in, mountPath: /run/secrets/aries/stand-in, readOnly: true}
+      containers:
+        - name: control-init
+          image: $repository@$digest
+          imagePullPolicy: Never
+          args: [control, init, --name, ci, --config, /etc/aries/ariesd.yaml, --authorized-keys, /etc/aries-keys/authorized_keys]
+          env:
+            - name: ARIESD_DSN
+              valueFrom: {secretKeyRef: {name: aries-dsn, key: dsn}}
+            - name: ARIESD_PROJECT
+              value: 6f1c2d3e-4a5b-4c6d-8e7f-0a1b2c3d4e5f
+          securityContext: *sc
+          volumeMounts:
+            - {name: config, mountPath: /etc/aries, readOnly: true}
+            - {name: keys, mountPath: /etc/aries-keys, readOnly: true}
+            - {name: run, mountPath: /run/pod}
+      volumes:
+        - {name: config, configMap: {name: $release}}
+        - {name: keys, configMap: {name: aries-authorized-keys}}
+        - {name: run, emptyDir: {medium: Memory}}
+        - {name: tls, secret: {secretName: aries-tls, defaultMode: 0440}}
+        - {name: stand-in, secret: {secretName: aries-stand-in, defaultMode: 0440}}
+EOF
+kubectl -n "$ns" wait --for=condition=complete job/aries-control-init --timeout=180s
+kubectl -n "$ns" logs job/aries-control-init -c control-init
+
+# The pod has been restarting while it waited; start it again now, so
+# its back-off does not hold the wait.
+kubectl -n "$ns" delete pod -l app.kubernetes.io/instance="$release" --wait=false
+kubectl -n "$ns" rollout status deployment/"$release" --timeout=300s
+kubectl -n "$ns" wait --for=condition=Ready pod -l app.kubernetes.io/instance="$release" --timeout=300s
+
+pod=$(kubectl -n "$ns" get pod -l app.kubernetes.io/instance="$release" -o jsonpath='{.items[0].metadata.name}')
+# The probes as kubelet runs them, and the daemon's own report.
+kubectl -n "$ns" exec "$pod" -c ariesd -- /usr/local/bin/ariesd probe live --config /etc/aries/ariesd.yaml
+kubectl -n "$ns" exec "$pod" -c ariesd -- /usr/local/bin/ariesd probe ready --config /etc/aries/ariesd.yaml
+kubectl -n "$ns" exec "$pod" -c ariesd -- /usr/local/bin/ariesd status --config /etc/aries/ariesd.yaml
+printf 'kind.sh: %s is ready in %s on kind\n' "$release" "$cluster"

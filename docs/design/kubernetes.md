@@ -928,6 +928,34 @@ The epic's, with what this design adds to each:
 | 6 | The dispatcher in the cluster | Deferred to Bearings' B0 (D11) |
 | 7 | Docs | docs/deploy/kubernetes.md whole, server.md's table of deployments, the README's map |
 
+**As built (slice 2, part 1, 31 Dec 2026).** The chart is at
+`deploy/helm/aries` (chart `aries`, 0.1.0, no appVersion): a Deployment of
+one `Recreate` replica by digest, `replicas` held to 1 by
+`values.schema.json` and the template, a Service for HTTPS, the
+top-level values with `config:` merged under the settings the chart
+owns, which it refuses there (D12), the startup, liveness and readiness
+exec probes of §5 with `timeoutSeconds` 2 over `--timeout` 800ms, and
+§7's security context. The copy mode (D3) is `ariesd secrets copy --to
+DIR SRC...` (`cmd/ariesd/secrets_copy.go`): each source read through an
+`os.Root` of its own directory, so kubelet's `..data` links resolve and
+a link out of the volume is refused; a regular file of at most 256 KiB,
+16 at most; DIR made 0700 and refused if others may enter it or another
+user owns it; every source read before anything is written; each copy
+written 0600 and renamed into place, so a rerun replaces it. The init
+container copies the TLS pair and the stand-in key from Secret volumes
+mounted 0440 under `fsGroup` 65532 into `/run/pod/secrets`, and the
+socket is `/run/pod/aries/ariesd.sock`, both below one memory
+`emptyDir`. `.github/workflows/kubernetes.yml`, not a required check,
+runs `deploy/helm/ci/kind.sh`: kind and helm downloaded and checked by
+SHA-256 (`deps.allow`, `internal/depcheck`'s `checksumPinned`), the
+node image by digest, the image built from the checkout and loaded,
+Postgres from a fixture with `sslmode=disable`, `control init` as a
+plain Job, and a wait on readiness. The rest of slice 2 is still to
+come: the `control init` hook (D13), the dump Job (D5), `proxy` with
+its NetworkPolicy (D14), the Collector sidecar (D2), the Postgres
+example and `up.sh` (D8, §11), and the measurements of §2 and §6 on
+kind.
+
 Slice 2 ships on its own, as the epic says, and needs none of 3 to 7.
 Each slice that adds an image or an Action admits it by `deps.allow`
 and the cooldown (rule 4); nothing in the chart's defaults names a real
