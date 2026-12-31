@@ -405,6 +405,23 @@ copies (`https.tls.files`, `telemetry.principals_key`, the DSN's
 Slice 2 still records `stat` on kind before anything else, to confirm
 the two outcomes on the versions it runs.
 
+**As built (D3, 31 Dec 2026).** `ariesd secrets copy --to DIR [--watch
+D] SRC...` (`cmd/ariesd/secrets_copy.go`). The chart runs it twice from
+the same image. First as an init container, which copies once and
+finishes before ariesd starts. Then, with `--watch`, as a native
+sidecar (an init container with `restartPolicy: Always`), because a
+copy taken once would never see cert-manager's renewal; that was found
+in review. The watch reads every source again each D (1s to 1h, 30s in
+the chart; polling, so no inotify and no new dependency), and writes
+only a copy whose source changed, by the same 0600 file and rename.
+ariesd then reads the pair again at the next handshake, so §4's
+renewal with no restart holds. A pass that fails is one fixed line on
+stderr and keeps every last copy; the watch never removes one. It ends
+cleanly on SIGTERM. Each source is read through an `os.Root` of its
+own directory and stat'ed before it is opened, so kubelet's `..data`
+links resolve, and a link out of the volume, a FIFO, a file that is not
+regular and an unreadable file are each refused with their own fix.
+
 ## 7. The security context, and AppArmor's place
 
 The pod meets the Pod Security Standards' `restricted` profile:
@@ -941,7 +958,8 @@ DIR SRC...` (`cmd/ariesd/secrets_copy.go`): each source read through an
 a link out of the volume is refused; a regular file of at most 256 KiB,
 16 at most; DIR made 0700 and refused if others may enter it or another
 user owns it; every source read before anything is written; each copy
-written 0600 and renamed into place, so a rerun replaces it. The init
+written 0600 and renamed into place, so a rerun replaces it, and
+`--watch` copies again as a sidecar (§6's As built note). The init
 container copies the TLS pair and the stand-in key from Secret volumes
 mounted 0440 under `fsGroup` 65532 into `/run/pod/secrets`, and the
 socket is `/run/pod/aries/ariesd.sock`, both below one memory

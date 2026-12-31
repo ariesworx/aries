@@ -43,6 +43,19 @@ principalsKey:
   secretName: ""
   key: principals.key
 
+# The sidecar that copies the Secrets again when kubelet updates them, so
+# that a renewed certificate reaches ariesd with no restart
+# (`ariesd secrets copy --watch`). kubelet itself updates a Secret volume
+# within about a minute of the Secret's change.
+secretsWatch:
+  interval: 30s           # 1s to 1h
+  resources:
+    requests:
+      cpu: 5m
+      memory: 16Mi
+    limits:
+      memory: 64Mi
+
 # Server admins: principals' names.
 admins: []
 

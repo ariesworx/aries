@@ -76,6 +76,15 @@ container copies the certificate and the stand-in key into a memory
 ariesd reads only the copies. The DSN is not copied: it comes from the
 environment.
 
+A sidecar, `secrets-watch`, runs the same command with `--watch` for
+the pod's life. kubelet updates a Secret's volume about a minute after
+the Secret changes; the sidecar reads the files again every
+`secretsWatch.interval` (30s), replaces the copies that changed, and
+ariesd reads the pair again at the next handshake, so a renewal reaches
+it with no restart. A read that fails, such as a Secret missing a key,
+is logged in the sidecar's log (`secrets copy: kept the last copies:`)
+and leaves the last copies in place.
+
 ## Install
 
 ```sh
@@ -113,6 +122,7 @@ other setting of `ariesd.yaml`:
 | `tls.mode`, `tls.secretName` | `files`, from a `kubernetes.io/tls` Secret | `files`, none (required) |
 | `dsn.secretName`, `dsn.key` | The Secret and key that hold the DSN | none (required), `dsn` |
 | `principalsKey.secretName`, `principalsKey.key` | The stand-in key's Secret | none (required), `principals.key` |
+| `secretsWatch.interval`, `secretsWatch.resources` | How often the sidecar reads the Secrets again (1s to 1h), and its requests and limits, which the one-shot copy shares | 30s; 5m and 16 MiB, at most 64 MiB |
 | `admins` | The server's admins, by principal | `[]` |
 | `controlSchema` | The control store's schema | `aries_control` |
 | `config` | Any other setting ([Settings](../server.md#settings)), checked by ariesd at start | `{}` |
@@ -172,8 +182,9 @@ runs, with `deploy/helm/ci/kind.sh`. It builds the image from the
 checkout and loads it into the node, starts a throwaway Postgres from
 `deploy/helm/ci/postgres.yaml`, makes the three Secrets, installs the
 chart, runs `control init` as a Job, and waits until the pod is ready by
-its probes. kind, helm and the node image are pinned by checksum and
-digest.
+its probes. Then it puts a new certificate in the TLS Secret and waits
+until the sidecar has copied it, with ariesd not restarted. kind, helm
+and the node image are pinned by checksum and digest.
 
 That Postgres is a **test fixture, never a recommended setup**: one pod
 on an `emptyDir`, reached with `sslmode=disable`.

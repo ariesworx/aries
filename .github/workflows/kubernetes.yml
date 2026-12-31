@@ -80,10 +80,15 @@ jobs:
         run: |
           node=aries-ci-control-plane
           k() { docker exec "$node" kubectl --kubeconfig /etc/kubernetes/admin.conf "$@" || true; }
-          k -n aries get all,events -o wide
-          k -n aries describe pods
-          k -n aries logs deployment/aries --all-containers --tail=200
-          k -n aries logs job/aries-control-init --all-containers --tail=200
+          # Bounded: a pod that loops repeats its events and its describe.
+          k -n aries get all -o wide
+          k -n aries get events --sort-by=.lastTimestamp | tail -n 40
+          for pod in $(k -n aries get pods -o name); do
+            echo "::group::$pod"
+            k -n aries describe "$pod" | head -n 120
+            k -n aries logs "$pod" --all-containers --tail=60
+            echo "::endgroup::"
+          done
       - name: Delete the cluster
         if: always()
         run: kind delete cluster --name aries-ci || true

@@ -57,6 +57,14 @@
         "key": {"type": "string", "minLength": 1}
       }
     },
+    "secretsWatch": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "interval": {"type": "string", "pattern": "^[0-9]+(s|m|h)$"},
+        "resources": {"type": "object"}
+      }
+    },
     "admins": {"type": "array", "items": {"type": "string", "minLength": 1}},
     "controlSchema": {"type": "string", "pattern": "^[a-z_][a-z0-9_]*$"},
     "config": {"type": "object", "description": "free-form: ariesd.yaml's other settings, which ariesd checks at start"},

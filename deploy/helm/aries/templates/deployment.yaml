@@ -57,31 +57,34 @@ spec:
           type: RuntimeDefault
       initContainers:
         # The copy mode (D3): each Secret's file into a memory emptyDir
-        # at 0600, since ariesd refuses a key others may read.
+        # at 0600, since ariesd refuses a key others may read. This one
+        # finishes before anything else starts, so ariesd starts on the
+        # copies.
         - name: secrets
           image: {{ include "aries.image" . }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
-          args:
-            - secrets
-            - copy
-            - --to
-            - {{ $secrets }}
-            - /run/secrets/aries/tls/tls.crt
-            - /run/secrets/aries/tls/tls.key
-            - /run/secrets/aries/stand-in/principals.key
+          args: {{ include "aries.secretsCopyArgs" (list . "") }}
           securityContext:
             {{- include "aries.containerSecurityContext" . | nindent 12 }}
           resources:
-            {{- toYaml .Values.resources | nindent 12 }}
+            {{- toYaml .Values.secretsWatch.resources | nindent 12 }}
           volumeMounts:
-            - name: run
-              mountPath: /run/pod
-            - name: tls
-              mountPath: /run/secrets/aries/tls
-              readOnly: true
-            - name: stand-in
-              mountPath: /run/secrets/aries/stand-in
-              readOnly: true
+            {{- include "aries.secretsMounts" . | nindent 12 }}
+        # A native sidecar, for the pod's life: it reads the Secrets again
+        # each interval and replaces a copy that changed, and ariesd reads
+        # the pair again when its files change, so a renewal needs no
+        # restart. A pass that fails keeps the last copies.
+        - name: secrets-watch
+          image: {{ include "aries.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          restartPolicy: Always
+          args: {{ include "aries.secretsCopyArgs" (list . .Values.secretsWatch.interval) }}
+          securityContext:
+            {{- include "aries.containerSecurityContext" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.secretsWatch.resources | nindent 12 }}
+          volumeMounts:
+            {{- include "aries.secretsMounts" . | nindent 12 }}
       containers:
         - name: ariesd
           image: {{ include "aries.image" . }}

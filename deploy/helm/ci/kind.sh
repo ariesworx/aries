@@ -72,12 +72,20 @@ case $image in
 */*) ref=docker.io/$image ;;
 *) ref=docker.io/library/$image ;;
 esac
+repository=${ref%:*}
 digest=$(docker exec "$node" ctr -n k8s.io images ls | awk -v ref="$ref" '$1 == ref { print $3 }')
 case $digest in
 sha256:*) ;;
 *) die "no digest for $ref in the node's images" "check that kind load docker-image loaded $image" ;;
 esac
-repository=${ref%:*}
+# kubelet resolves REPOSITORY@DIGEST through the CRI's own references,
+# and a loaded image has a tag there and no digest: give it one, the
+# manifest's, and check that the CRI now resolves it.
+if ! docker exec "$node" crictl inspecti "$repository@$digest" >/dev/null 2>&1; then
+	docker exec "$node" ctr -n k8s.io images tag "$ref" "$repository@$digest"
+fi
+docker exec "$node" crictl inspecti "$repository@$digest" >/dev/null ||
+	die "the node's CRI does not resolve $repository@$digest" "read crictl images --digests on $node"
 
 # The fixture's passwords, the DSN, the stand-in key (D15) and a test
 # certificate, P-384 as PQ-0 sets it.
@@ -176,4 +184,26 @@ pod=$(kubectl -n "$ns" get pod -l app.kubernetes.io/instance="$release" -o jsonp
 kubectl -n "$ns" exec "$pod" -c ariesd -- /usr/local/bin/ariesd probe live --config /etc/aries/ariesd.yaml
 kubectl -n "$ns" exec "$pod" -c ariesd -- /usr/local/bin/ariesd probe ready --config /etc/aries/ariesd.yaml
 kubectl -n "$ns" exec "$pod" -c ariesd -- /usr/local/bin/ariesd status --config /etc/aries/ariesd.yaml
-printf 'kind.sh: %s is ready in %s on kind\n' "$release" "$cluster"
+
+# A renewal: a new certificate in the Secret reaches the copies by the
+# sidecar, once kubelet has updated the volume, with no restart.
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-384 -nodes -days 2 \
+	-subj /CN=aries.example.com -addext subjectAltName=DNS:aries.example.com \
+	-keyout "$work/tls.key" -out "$work/tls.crt" 2>/dev/null
+secret kubernetes.io/tls aries-tls "tls.crt=$work/tls.crt" "tls.key=$work/tls.key"
+renewed=
+i=0
+while [ "$i" -lt 60 ]; do
+	n=$(kubectl -n "$ns" logs "$pod" -c secrets-watch | grep -c 'copied /run/pod/secrets/tls.key' || true)
+	if [ "$n" -ge 2 ]; then
+		renewed=1
+		break
+	fi
+	sleep 5
+	i=$((i + 1))
+done
+[ -n "$renewed" ] || die "the sidecar did not copy the renewed certificate within 5 minutes" "read kubectl logs $pod -c secrets-watch"
+restarts=$(kubectl -n "$ns" get pod "$pod" -o jsonpath='{.status.containerStatuses[?(@.name=="ariesd")].restartCount}')
+[ "$restarts" = 0 ] || die "ariesd restarted $restarts times during the run" "read its log"
+kubectl -n "$ns" exec "$pod" -c ariesd -- /usr/local/bin/ariesd probe ready --config /etc/aries/ariesd.yaml
+printf 'kind.sh: %s is ready in %s on kind, and took a renewed certificate with no restart\n' "$release" "$cluster"

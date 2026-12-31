@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -37,7 +38,7 @@ func secretVolume(t *testing.T, files map[string]string) string {
 
 func runSecrets(args ...string) (string, string, error) {
 	var out, errOut bytes.Buffer
-	err := secretsCmd(adminEnv{stdout: &out, stderr: &errOut, getenv: func(string) string { return "" }}, args)
+	err := secretsCmd(context.Background(), adminEnv{stdout: &out, stderr: &errOut, getenv: func(string) string { return "" }}, args)
 	return out.String(), errOut.String(), err
 }
 

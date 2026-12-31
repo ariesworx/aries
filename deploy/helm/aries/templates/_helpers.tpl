@@ -33,6 +33,29 @@ helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version }}
 {{- toJson (list "/usr/local/bin/ariesd" "probe" (index . 1) "--config" "/etc/aries/ariesd.yaml" "--timeout" $root.Values.probeTimeout) -}}
 {{- end -}}
 
+{{/* `ariesd secrets copy`'s args: (list . "") copies once, (list . INTERVAL) watches. Flags come before the sources. */}}
+{{- define "aries.secretsCopyArgs" -}}
+{{- $root := index . 0 -}}
+{{- $args := list "secrets" "copy" "--to" (include "aries.secretsDir" $root) -}}
+{{- if index . 1 -}}
+{{- $args = concat $args (list "--watch" (index . 1)) -}}
+{{- end -}}
+{{- $args = concat $args (list "/run/secrets/aries/tls/tls.crt" "/run/secrets/aries/tls/tls.key" "/run/secrets/aries/stand-in/principals.key") -}}
+{{- toJson $args -}}
+{{- end -}}
+
+{{/* The copy's mounts: the memory emptyDir, and the Secret volumes read-only. */}}
+{{- define "aries.secretsMounts" -}}
+- name: run
+  mountPath: /run/pod
+- name: tls
+  mountPath: /run/secrets/aries/tls
+  readOnly: true
+- name: stand-in
+  mountPath: /run/secrets/aries/stand-in
+  readOnly: true
+{{- end -}}
+
 {{/* Each container's security context: the Pod Security Standards' restricted profile (docs/design/kubernetes.md §7). */}}
 {{- define "aries.containerSecurityContext" -}}
 allowPrivilegeEscalation: false
