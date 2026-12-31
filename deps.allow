@@ -25,8 +25,10 @@
 # since    the day it was first taken, YYYY-MM-DD
 # reason   why the standard library would not do, to the end of the line
 #
-# A person adds a line, in the pull request that adds the dependency; an
-# agent may propose one and never adds it. An indirect module needs no
+# A line is added in the pull request that adds the dependency, by a
+# person or an agent, with where its name was checked; the maintainer's
+# review and merge of that pull request is the person's check (AGENTS.md,
+# rule 4; decision 108). An indirect module needs no
 # line: it is held to the link sets in internal/depcheck/testdata.
 #
 # Programs that are not Go modules (shellcheck and apparmor_parser from

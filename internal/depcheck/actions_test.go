@@ -63,7 +63,7 @@ func checkUses(value string, allow allowlist) (string, error) {
 	}
 	repo := parts[0] + "/" + parts[1]
 	if e, ok := allow[repo]; !ok {
-		return "", fmt.Errorf("%s is not in deps.allow; a person adds its line, scope actions (AGENTS.md, rule 4)", repo)
+		return "", fmt.Errorf("%s is not in deps.allow; add its line, scope actions, in this pull request (AGENTS.md, rule 4)", repo)
 	} else if e.scope != scopeActions {
 		return "", fmt.Errorf("%s is not in deps.allow at scope actions; line %d scopes it %s", repo, e.line, e.scope)
 	}
@@ -123,7 +123,7 @@ example.com/lib  both  MIT  2026-10-16  a module
 		{name: "a subpath", value: "owner/action/restore@" + sha + " # v6", repo: "owner/action"},
 		{name: "quoted", value: `"owner/action@` + sha + `" # v1.2`, repo: "owner/action"},
 		{name: "local", value: "./.github/workflows/ci.yml", repo: ""},
-		{name: "not listed", value: "other/action@" + sha + " # v1", want: "other/action is not in deps.allow"},
+		{name: "not listed", value: "other/action@" + sha + " # v1", want: "other/action is not in deps.allow; add its line, scope actions, in this pull request (AGENTS.md, rule 4)"},
 		{name: "a module's line", value: "example.com/lib@" + sha + " # v1", want: "example.com/lib is not in deps.allow at scope actions"},
 		{name: "a tag", value: "owner/action@v7 # v7", want: `pinned to "v7", not to a 40-character commit`},
 		{name: "a short commit", value: "owner/action@3d3c42e # v7", want: "not to a 40-character commit"},

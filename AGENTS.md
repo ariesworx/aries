@@ -449,11 +449,14 @@ and what a test that passes there does not do.
    would not do (the pull request says what was tried); its line is in
    the same pull request; its license is Apache-2.0, BSD, ISC, MIT or
    MPL-2.0 if a binary links it; it comes through the default `GOPROXY`
-   and `GOSUMDB`; its name is the one its documentation gives, checked by
-   a person; and a person reviews it. A tool is pinned by a `go.sum` (the
-   tools module), an Action by commit. An agent may propose a dependency,
-   saying where it learned the name, and never adds one, nor its
-   `deps.allow` line. `internal/depcheck` holds `go.mod`, the tools
+   and `GOSUMDB`; its name is the one its documentation gives, and the
+   pull request says where it was checked; and a person reviews it. A
+   tool is pinned by a `go.sum` (the tools module), an Action by commit.
+   An agent may add a dependency and its `deps.allow` line, in the pull
+   request that adds it, with the line's scope, license, date and reason
+   and where its name was checked; the maintainer's review and merge of
+   that pull request is the person's check, ticked in the template's
+   Dependencies section (decision 108). `internal/depcheck` holds `go.mod`, the tools
    module, the workflows and what each binary links
    (`testdata/links-*.golden`) to the file. **Cooldown:** a version is
    taken no sooner than 14 days after it was published (30 for a new
