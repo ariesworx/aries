@@ -1,0 +1,32 @@
+{
+  "default": {
+    "after": "handshake, before credentials or requests",
+    "confirmed": "proceed",
+    "hybrid": "X25519MLKEM768",
+    "offer": [
+      "X25519MLKEM768",
+      "X25519"
+    ],
+    "other_group": "warn and proceed",
+    "tls": "1.3",
+    "unconfirmed": "warn and proceed",
+    "when": "before 2027-03-31, unless the caller opts into strict mode"
+  },
+  "runtime_check": {
+    "node_24_19": "getEphemeralKeyInfo().name; X25519MLKEM768 confirms the hybrid",
+    "node_empty": "getEphemeralKeyInfo() returns {}; in default mode that is unconfirmed",
+    "node_too_old": "Node 22.0-22.19 and 24.0-24.4 do not negotiate X25519MLKEM768",
+    "python": "pyOpenSSL get_group_name(); a missing or other name is unconfirmed"
+  },
+  "strict": {
+    "failure": "refuse before credentials or requests",
+    "node_empty_ephemeral": "does not matter: the only offered group is X25519MLKEM768",
+    "offer": [
+      "X25519MLKEM768"
+    ],
+    "success": "hybrid by construction",
+    "tls": "1.3",
+    "when": "from 2027-03-31, or when a caller opts in earlier"
+  },
+  "strict_from": "2027-03-31"
+}

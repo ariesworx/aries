@@ -148,48 +148,73 @@ the public JWK. Claims: `jti`, `htm`, `htu` (the URL without query),
 token is presented. At the token endpoint there is no access token yet
 and no `ath`.
 
-**Target algorithm: ES384 with a P-384 key.** That is the PQC plan
-([pqc.md](pqc.md) §5, P3). `main` accepts ES384 and ES256
-(`internal/dpop`, `internal/jose`): aries makes a P-384 key when the
-server lists ES384, and a P-256 key for an older server that lists
-ES256 alone. The SDK does the same. The fixtures record proof *inputs*
-(header, claims, JWK, thumbprint, `ath`) for both, generated from
-`main`. ECDSA signatures are randomized, so the DPoP fixture holds
-inputs, not a signed proof.
+**The SDK always signs DPoP with ES384 and a P-384 key.** There is no
+ES256 fallback. The `aries` CLI still makes a P-256 key for a server
+that lists ES256 alone; that behavior is unchanged and is not the
+SDK's.
 
-`dpop.json` has those inputs and the token-exchange form.
+Before any DPoP proof, key offer, token, or other credential, the SDK
+reads the algorithms the server lists: `dpop_algs` on
+`GET /.well-known/aries`, and `dpop_signing_alg_values_supported` on
+the authorization-server metadata when that document is used. If
+ES384 is not listed — the field is absent, empty, or names only other
+algorithms — the SDK refuses and sends nothing. The refusal is a
+typed error:
+
+```json
+{"c":"auth","m":"the server does not list ES384 for DPoP","fix":"upgrade the server to a release that lists ES384 in /.well-known/aries dpop_algs"}
+```
+
+The fixtures record ES384 proof *inputs* (header, claims, JWK,
+thumbprint, `ath`) generated from `main`, and that refusal. ECDSA
+signatures are randomized, so the DPoP fixture holds inputs, not a
+signed proof.
+
+`dpop.json` has those inputs, the refusal, and the token-exchange form.
 
 ## 4. TLS and X25519MLKEM768
 
 Every connection the SDK opens to ariesd — discovery, the token
-exchange, and `/v1/connect` — offers TLS 1.3 and `X25519MLKEM768`.
+exchange, and `/v1/connect` — uses TLS 1.3.
 
-A successful handshake does not prove the hybrid was used: every
-runtime the spike tested fell back to X25519 against a classical-only
-server. After the handshake, and **before** the key offer, the sign-in
-headers, or any request, the SDK reads the negotiated group.
+**Default, before 31 March 2027.** The SDK offers `X25519MLKEM768`
+and `X25519`. A successful handshake does not prove the hybrid was
+used: every runtime the spike tested fell back to X25519 against a
+classical-only server. After the handshake, and **before** the key
+offer, the sign-in headers, or any request, the SDK reads the
+negotiated group. If the group is `X25519MLKEM768`, it proceeds. If
+the group is any other named group, or cannot be confirmed, it warns
+and proceeds.
 
-| Group | Before 31 March 2027 | From 31 March 2027 |
-|---|---|---|
-| `X25519MLKEM768` | proceed | proceed |
-| any other named group | warn, then proceed | refuse and close |
-| unknown (cannot be read) | warn, then proceed | refuse and close |
+**Strict mode, from 31 March 2027, or when a caller opts in earlier.**
+The SDK offers **only** `X25519MLKEM768`. A successful handshake is
+then hybrid by construction: a classical-only server cannot complete
+it. Node's `{}` from `getEphemeralKeyInfo()` does not matter in this
+mode, because the only group that could have been negotiated is
+`X25519MLKEM768`. If the handshake fails, the connection is refused
+before credentials or requests are sent.
 
-The refusal happens before credentials or requests are sent.
 `OPENSSL_CONF` is not a sound enforcement mechanism: Node ignores it,
 it is process-wide, and an invalid group name is silently ignored.
 
-How each runtime reads the group (spike ar-n6jqswk2):
+How each runtime confirms the group in default mode (spike
+ar-n6jqswk2):
 
-- **Python.** Use pyOpenSSL `get_group_name()`. Standard library
-  `SSLSocket.group()` is 3.15+.
+- **Python.** pyOpenSSL `get_group_name()`. Standard library
+  `SSLSocket.group()` is 3.15+. A name other than `X25519MLKEM768`,
+  or a missing name, is unconfirmed.
 - **Node 24.19+.** `getEphemeralKeyInfo()` returns
-  `{type:"TLSGroup", name:"X25519MLKEM768"}`.
-- **Node 22.20+ or 24.5+.** The hybrid is negotiated, but
-  `getEphemeralKeyInfo()` returns `{}` for any KEM group. Treat `{}` as
-  unknown, or restrict offered groups to `X25519MLKEM768` plus
-  classical groups so `{}` can only be the hybrid.
+  `{type:"TLSGroup", name:"X25519MLKEM768"}` when the hybrid was
+  negotiated. Any other name is not the hybrid.
+- **Node 22.20+ or 24.5+.** The hybrid can be negotiated, but
+  `getEphemeralKeyInfo()` returns `{}` for any KEM group. In default
+  mode `{}` is unconfirmed: warn and proceed. In strict mode the
+  offered group is only `X25519MLKEM768`, so `{}` needs no further
+  check.
 - **Node 22.0–22.19 and 24.0–24.4.** The hybrid is not negotiated.
+
+`tls-policy.json` holds these modes, the offered groups, and the
+per-runtime check.
 
 ## 5. Operations the SDK exposes
 
@@ -309,7 +334,7 @@ Both packages live in this repository under `sdk/`:
 | Path | Package | Runtime |
 |---|---|---|
 | `sdk/python` | `aries-sdk` | Python 3.11+ |
-| `sdk/typescript` | `@ariesworx/aries` | Node 22+ (see [§4](#4-tls-and-x25519mlkem768) for hybrid TLS) |
+| `sdk/typescript` | `@ariesworx/aries` | Node 22+ (see [§4](#4-tls-and-x25519mlkem768) for hybrid TLS; strict mode needs a Node that negotiates `X25519MLKEM768`) |
 | `sdk/conformance` | fixtures and the Go test that writes them | |
 
 Python first, then TypeScript. Google ADK is Python only in this epic.
@@ -346,7 +371,8 @@ go test ./sdk/conformance/ -update
 |---|---|
 | `hello-welcome.json` | hello at protocols 14 and 15, SDK harness names, welcomes, version refusals |
 | `key-proof.json` | P-384 offer, challenges, v2 transcript bytes |
-| `dpop.json` | ES384 and ES256 DPoP proof inputs from `main` |
+| `dpop.json` | ES384 DPoP proof inputs from `main`, and the refusal when ES384 is not listed |
+| `tls-policy.json` | default and strict TLS group policy, and the per-runtime check |
 | `ops.json` | one request and result per op the SDK exposes |
 | `errors.json` | error codes and the `{c,m,fix}` shape |
 | `idempotency.json` | `sdk-` key format |
