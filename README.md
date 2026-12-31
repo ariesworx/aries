@@ -52,8 +52,10 @@ explains the ideas.
 
 **The agents it works with.** `aries setup` writes the MCP config, an
 instruction pointer and a session-start hook for Claude Code, Codex
-CLI, Gemini CLI and Cursor, and also for VS Code, Junie, JetBrains AI
-Assistant and Claude Desktop
+CLI, Gemini CLI, Cursor, VS Code (its hooks a Preview feature) and
+Junie (its hook global only); for JetBrains AI Assistant, the rule and
+the MCP JSON to paste in the IDE; and for Claude Desktop, an entry in
+the app's config
 ([Set up an agent](docs/agents.md#set-up-an-agent)). Any other agent
 that speaks MCP over stdio can run `aries mcp` itself, without the hook.
 
