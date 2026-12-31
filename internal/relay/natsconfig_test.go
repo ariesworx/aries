@@ -71,6 +71,7 @@ func TestParseRefusesNATS(t *testing.T) {
 		{"scheme", base + "adapter: nats\nnats:\n  url: https://nats.example.com\n", `scheme "https" is not nats or tls`},
 		{"no port", base + "adapter: nats\nnats:\n  url: nats.example.com\n", "is not HOST:PORT"},
 		{"no host", base + "adapter: nats\nnats:\n  url: nats://\n", "is not HOST:PORT"},
+		{"userinfo in a list", base + "adapter: nats\nnats:\n  url: nats://alice:s3cret@a.example.com:4222,nats://b.example.com:4222\n", "nats.url holds userinfo"},
 		{"two urls", base + "adapter: nats\nnats:\n  url: nats://a.example.com:4222,nats://b.example.com:4222\n", "one server"},
 		{"prefix dot", natsBase + "  subject_prefix: aries.prod\n", "nats.subject_prefix"},
 		{"prefix wildcard", natsBase + "  subject_prefix: '>'\n", "nats.subject_prefix"},
@@ -97,6 +98,9 @@ func TestParseRefusesNATS(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			_, err := Parse([]byte(tt.yaml), t.TempDir())
+			if err != nil && strings.Contains(err.Error(), "s3cret") {
+				t.Errorf("Parse = %q, which quotes a password (rule 2)", err)
+			}
 			if err == nil {
 				t.Fatalf("Parse = nil error, want %q", tt.want)
 			}

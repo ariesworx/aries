@@ -69,7 +69,7 @@ func TestDocsNATSStream(t *testing.T) {
 	}
 	srv := startNATS(t)
 	sc.Replicas = 1 // the test's server is one, not a cluster
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	if _, err := jsContext(t, srv).CreateStream(ctx, sc); err != nil {
 		t.Fatalf("nats-server refuses the guide's stream: %v", err)

@@ -219,8 +219,10 @@ application/cloudevents+json`.
 
 - **Core NATS** (`jetstream: false`, the default): the relay publishes
   a page in order, then flushes; the page is taken once the server
-  answers the flush. Nothing is kept for a consumer that is away, unless
-  a JetStream stream on the subjects captures it.
+  answers the flush, with no reconnect and no refused publish (a
+  permissions violation) since the page's first publish. Taken means
+  read by the server, not delivered: nothing is kept for a consumer
+  that is away, unless a JetStream stream on the subjects captures it.
 - **JetStream** (`jetstream: true`): the relay publishes a page and
   takes it only once every message has its `PubAck`, so the cursor moves
   on JetStream's word alone. With no stream on the subjects, no message

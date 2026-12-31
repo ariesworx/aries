@@ -22,7 +22,7 @@ const streamName = "ARIES"
 func newStream(t *testing.T, srv *natsServer) jetstream.JetStream {
 	t.Helper()
 	js := jsContext(t, srv)
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	if _, err := js.CreateStream(ctx, jetstream.StreamConfig{Name: streamName, Subjects: []string{"aries.v1.>"},
 		Storage: jetstream.FileStorage, Duplicates: 2 * time.Minute}); err != nil {
@@ -40,7 +40,8 @@ func newNATSAdapter(t *testing.T, srv *natsServer, jetStream bool, timeout time.
 		t.Fatalf("NewNATS: %v", err)
 	}
 	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		// t.Context is done before cleanups run.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), 5*time.Second)
 		defer cancel()
 		_ = n.Close(ctx)
 	})
@@ -56,7 +57,7 @@ type stored struct {
 // readStream reads the whole stream in order with an ordered consumer.
 func readStream(t *testing.T, js jetstream.JetStream) []stored {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	s, err := js.Stream(ctx, streamName)
 	if err != nil {
@@ -137,7 +138,7 @@ func TestNATSJetStreamConsumer(t *testing.T) {
 	log.add(10)
 	dir := dataDir(t)
 	r := newTestReader(t, dir, log, n, nil, nil)
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	if err := r.CatchUp(ctx); err != nil {
 		t.Fatalf("CatchUp: %v", err)
@@ -179,7 +180,7 @@ func TestNATSJetStreamNoStream(t *testing.T) {
 	log := &fakeLog{epoch: epoch1}
 	log.add(3)
 	r := newTestReader(t, dataDir(t), log, n, nil, nil)
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	var pe *publishError
 	if err := r.CatchUp(ctx); !errors.As(err, &pe) {
@@ -203,7 +204,7 @@ func TestNATSOutage(t *testing.T) {
 	log.add(5)
 	r := newTestReader(t, dataDir(t), log, n, nil, nil)
 	r.publishTimeout = timeout
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer cancel()
 	if err := r.CatchUp(ctx); err != nil {
 		t.Fatalf("CatchUp: %v", err)
@@ -271,7 +272,7 @@ func TestNATSCore(t *testing.T) {
 	log.add(9)
 	r := newTestReader(t, dataDir(t), log, n, nil, nil)
 	r.publishTimeout = 2 * time.Second
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	if err := r.CatchUp(ctx); err != nil {
 		t.Fatalf("CatchUp: %v", err)

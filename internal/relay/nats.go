@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/nats-io/nats.go"
@@ -51,7 +52,8 @@ type NATS struct {
 // 503. timeout bounds a JetStream publish's wait for its stall and its
 // acknowledgment, as limits.publish_timeout bounds a page.
 func NewNATS(cfg *NATSConfig, version string, timeout time.Duration) (*NATS, error) {
-	opts, err := natsOptions(cfg, version)
+	refused := new(atomic.Uint64)
+	opts, err := natsOptions(cfg, version, refused)
 	if err != nil {
 		return nil, err
 	}
@@ -59,7 +61,7 @@ func NewNATS(cfg *NATSConfig, version string, timeout time.Duration) (*NATS, err
 	if err != nil {
 		return nil, fmt.Errorf("relay: connect to NATS at %s: %w", cfg.URL, err)
 	}
-	var conn natsConn = &coreConn{nc: nc}
+	var conn natsConn = &coreConn{nc: nc, refused: refused}
 	if cfg.JetStream {
 		js, err := jetstream.New(nc, jetstream.WithPublishAsyncTimeout(timeout))
 		if err != nil {
@@ -71,8 +73,9 @@ func NewNATS(cfg *NATSConfig, version string, timeout time.Duration) (*NATS, err
 	return &NATS{prefix: cfg.SubjectPrefix, conn: conn}, nil
 }
 
-// natsOptions are the connection's options from cfg.
-func natsOptions(cfg *NATSConfig, version string) ([]nats.Option, error) {
+// natsOptions are the connection's options from cfg. refused counts the
+// server's refusals of a publish, which core NATS reports only here.
+func natsOptions(cfg *NATSConfig, version string, refused *atomic.Uint64) ([]nats.Option, error) {
 	opts := []nats.Option{
 		nats.Name("aries-relay/" + version),
 		// Start while the server is down, and never give up on it.
@@ -83,7 +86,7 @@ func natsOptions(cfg *NATSConfig, version string) ([]nats.Option, error) {
 		nats.ReconnectBufSize(-1),
 		// The relay logs what fails through its publishes; nats.go's own
 		// handler would print to standard error.
-		nats.ErrorHandler(func(*nats.Conn, *nats.Subscription, error) {}),
+		nats.ErrorHandler(countRefused(refused)),
 	}
 	switch {
 	case cfg.user != "":
@@ -156,20 +159,59 @@ func sanitizeToken(s string) string {
 	}, s)
 }
 
-// coreConn publishes over core NATS: in order, then a flush, whose
-// answer says the server read every message before it. Nothing is
-// stored by it; a JetStream stream on the subjects stores what it
-// captures.
-type coreConn struct{ nc *nats.Conn }
+// countRefused is the connection's error handler: it counts the
+// server's refusals of a publish (a permissions violation, which leaves
+// the connection up) and drops the rest, which a publish's own error or
+// the reconnect count reports.
+func countRefused(refused *atomic.Uint64) nats.ErrHandler {
+	return func(_ *nats.Conn, _ *nats.Subscription, err error) {
+		if errors.Is(err, nats.ErrPermissionViolation) {
+			refused.Add(1)
+		}
+	}
+}
 
+// coreClient is what coreConn needs of a *nats.Conn.
+type coreClient interface {
+	PublishMsg(*nats.Msg) error
+	FlushWithContext(context.Context) error
+	Stats() nats.Statistics
+	IsConnected() bool
+	Close()
+}
+
+// coreConn publishes over core NATS: in order, then a flush, whose
+// answer says the server read every message before it. "Taken" is read
+// by the server, not delivered to a subscriber: nothing is stored by
+// it, and a JetStream stream on the subjects stores what it captures.
+type coreConn struct {
+	nc      coreClient
+	refused *atomic.Uint64
+}
+
+// publish fails the page if the connection reconnected, or the server
+// refused a publish, between its first publish and the flush's answer.
+// A reconnect drops what the old connection had buffered, while the
+// flush's PING goes out on the new one and is answered, so the flush's
+// answer alone would take a page the server never read.
 func (c *coreConn) publish(ctx context.Context, msgs []*nats.Msg) error {
+	reconnects, refused := c.nc.Stats().Reconnects, c.refused.Load()
 	for _, m := range msgs {
 		if err := c.nc.PublishMsg(m); err != nil {
 			return fmt.Errorf("NATS: %w", err)
 		}
 	}
+	if !c.nc.IsConnected() {
+		return fmt.Errorf("NATS: %w: the connection is not connected", nats.ErrConnectionReconnecting)
+	}
 	if err := c.nc.FlushWithContext(ctx); err != nil {
 		return fmt.Errorf("NATS: %w", err)
+	}
+	if c.nc.Stats().Reconnects != reconnects {
+		return errors.New("NATS: the connection reconnected during the page, which may have lost what it held")
+	}
+	if c.refused.Load() != refused {
+		return errors.New("NATS: the server refused a publish during the page (a permissions violation): give the relay's NATS user publish on the subjects")
 	}
 	return nil
 }

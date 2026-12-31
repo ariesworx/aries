@@ -3,8 +3,10 @@ package relay
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -51,7 +53,7 @@ func TestNATSPublish(t *testing.T) {
 		// A project that is not a token is sanitized, never split.
 		{ID: "x", Project: "a.b*c>", Kind: KindLogEvent, Event: []byte(`{}`)},
 	}
-	if err := n.Publish(context.Background(), msgs); err != nil {
+	if err := n.Publish(t.Context(), msgs); err != nil {
 		t.Fatalf("Publish: %v", err)
 	}
 	want := []string{
@@ -77,7 +79,7 @@ func TestNATSPublish(t *testing.T) {
 			t.Errorf("message %d: data %s, want %s", i, m.Data, msgs[i].Event)
 		}
 	}
-	if err := n.Close(context.Background()); err != nil || !fc.closed {
+	if err := n.Close(t.Context()); err != nil || !fc.closed {
 		t.Errorf("Close = %v, closed %v", err, fc.closed)
 	}
 }
@@ -101,7 +103,7 @@ func TestNATSPublishRefuses(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			fc := &fakeNATS{fail: tt.fail}
-			err := (&NATS{prefix: "aries", conn: fc}).Publish(context.Background(), tt.msgs)
+			err := (&NATS{prefix: "aries", conn: fc}).Publish(t.Context(), tt.msgs)
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Fatalf("Publish = %v, want %q", err, tt.want)
 			}
@@ -110,10 +112,86 @@ func TestNATSPublishRefuses(t *testing.T) {
 			}
 		})
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	if err := (&NATS{prefix: "aries", conn: &fakeNATS{}}).Publish(ctx, []Message{ok}); !errors.Is(err, context.Canceled) {
 		t.Errorf("Publish after the context ended = %v, want context.Canceled", err)
+	}
+}
+
+// fakeCore is a core NATS connection whose flush the test shapes: it
+// may reconnect, or be refused a publish, between the page's publishes
+// and the flush's answer, as a real one can.
+type fakeCore struct {
+	mu         sync.Mutex
+	published  int
+	reconnects uint64
+	connected  bool
+	// onFlush runs inside the flush, before it answers.
+	onFlush func(*fakeCore)
+	refused *atomic.Uint64
+}
+
+func (f *fakeCore) PublishMsg(*nats.Msg) error { f.mu.Lock(); f.published++; f.mu.Unlock(); return nil }
+func (f *fakeCore) FlushWithContext(context.Context) error {
+	if f.onFlush != nil {
+		f.onFlush(f)
+	}
+	return nil
+}
+func (f *fakeCore) Stats() nats.Statistics {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return nats.Statistics{Reconnects: f.reconnects}
+}
+func (f *fakeCore) IsConnected() bool { f.mu.Lock(); defer f.mu.Unlock(); return f.connected }
+func (f *fakeCore) Close()            {}
+
+// Core NATS takes a page only when no reconnect and no refusal came
+// between its first publish and the flush's answer: a reconnect drops
+// what the old connection had buffered while the flush's PING, sent on
+// the new one, still has its PONG; a refused publish leaves the
+// connection up.
+func TestCorePublishLosesNothing(t *testing.T) {
+	t.Parallel()
+	msgs := []*nats.Msg{{Subject: "aries.v1.p.log.event"}, {Subject: "aries.v1.p.log.event"}}
+	tests := []struct {
+		name      string
+		connected bool
+		onFlush   func(*fakeCore)
+		want      string
+	}{
+		{"taken", true, nil, ""},
+		{"reconnected", true, func(f *fakeCore) { f.mu.Lock(); f.reconnects++; f.mu.Unlock() }, "reconnected"},
+		{"refused", true, func(f *fakeCore) { f.refused.Add(1) }, "refused a publish"},
+		{"disconnected", false, nil, "not connected"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			refused := new(atomic.Uint64)
+			fc := &fakeCore{connected: tt.connected, onFlush: tt.onFlush, refused: refused}
+			err := (&coreConn{nc: fc, refused: refused}).publish(t.Context(), msgs)
+			switch {
+			case tt.want == "" && err != nil:
+				t.Fatalf("publish = %v, want nil", err)
+			case tt.want != "" && (err == nil || !strings.Contains(err.Error(), tt.want)):
+				t.Fatalf("publish = %v, want %q", err, tt.want)
+			}
+		})
+	}
+}
+
+// The error handler counts the server's refusals of a publish, and
+// nothing else.
+func TestCountRefused(t *testing.T) {
+	t.Parallel()
+	refused := new(atomic.Uint64)
+	h := countRefused(refused)
+	h(nil, nil, fmt.Errorf("%w: Permissions Violation for Publish to aries.v1.x", nats.ErrPermissionViolation))
+	h(nil, nil, nats.ErrSlowConsumer)
+	if got := refused.Load(); got != 1 {
+		t.Errorf("counted %d refusals, want 1", got)
 	}
 }
 
@@ -152,7 +230,7 @@ func TestAwaitAcks(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+			ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
 			defer cancel()
 			err := awaitAcks(ctx, tt.acks)
 			switch {
@@ -171,7 +249,7 @@ func TestNATSOptions(t *testing.T) {
 	t.Parallel()
 	read := func(cfg *NATSConfig) nats.Options {
 		t.Helper()
-		opts, err := natsOptions(cfg, "test")
+		opts, err := natsOptions(cfg, "test", new(atomic.Uint64))
 		if err != nil {
 			t.Fatalf("natsOptions: %v", err)
 		}
@@ -193,7 +271,7 @@ func TestNATSOptions(t *testing.T) {
 	if o := read(&NATSConfig{CredsFile: secretFile(t, "creds\n", 0o600)}); o.UserJWT == nil || o.SignatureCB == nil {
 		t.Errorf("creds_file: no JWT or signature callback")
 	}
-	if _, err := natsOptions(&NATSConfig{NKeyFile: secretFile(t, "not a seed\n", 0o600)}, "test"); err == nil || !strings.Contains(err.Error(), "fix: ") {
+	if _, err := natsOptions(&NATSConfig{NKeyFile: secretFile(t, "not a seed\n", 0o600)}, "test", new(atomic.Uint64)); err == nil || !strings.Contains(err.Error(), "fix: ") {
 		t.Errorf("an nkey_file with no seed = %v, want a refusal with a fix", err)
 	}
 }

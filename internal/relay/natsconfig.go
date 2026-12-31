@@ -135,11 +135,13 @@ func (n *NATSConfig) check() error {
 // a credential.
 func checkNATSURL(raw string) error {
 	const fix = "set nats.url to nats://HOST:PORT, tls://HOST:PORT or HOST:PORT"
-	if strings.Contains(raw, ",") {
-		return refuse("nats.url: %q names more than one server", "name one server of the cluster; it tells the relay of the others", raw)
-	}
+	// Userinfo first: no later refusal quotes a URL that may hold a
+	// password (rule 2).
 	if strings.Contains(raw, "@") {
 		return refuse("nats.url holds userinfo, and a credential never goes in the URL", "put the user and password in nats.username_file and nats.password_file, or the token in nats.token_file")
+	}
+	if strings.Contains(raw, ",") {
+		return refuse("nats.url: %q names more than one server", "name one server of the cluster; it tells the relay of the others", raw)
 	}
 	host := raw
 	if strings.Contains(raw, "://") {
