@@ -1,0 +1,42 @@
+{
+  "challenges": {
+    "none": {
+      "t": "key.challenge",
+      "key": 0,
+      "nonce": "ERERERERERERERERERERERERERERERERERERERERERE=",
+      "bind": "none"
+    },
+    "tls_exporter": {
+      "t": "key.challenge",
+      "key": 0,
+      "nonce": "ERERERERERERERERERERERERERERERERERERERERERE=",
+      "bind": "tls-exporter"
+    }
+  },
+  "connect_path": "/v1/connect",
+  "connect_url": "wss://aries.example.com/v1/connect",
+  "exporter_hex": "2222222222222222222222222222222222222222222222222222222222222222",
+  "exporter_label": "EXPORTER-Channel-Binding",
+  "exporter_size": 32,
+  "key_type": "ecdsa-sha2-nistp384",
+  "nonce_hex": "1111111111111111111111111111111111111111111111111111111111111111",
+  "offer": {
+    "t": "key.offer",
+    "url": "https://aries.example.com",
+    "keys": [
+      "ecdsa-sha2-nistp384 AAAAE2VjZHNhLXNoYTItbmlzdHAzODQAAAAIbmlzdHAzODQAAABhBHLM3jN1N2IkXgFdqS5I+gKElVItxCNWx+PfUdz1al4Z3nQqzToZ95rzctyXBfVg2Fe5BRGgQGrBN75htpWZzkyGwcUxCu3MT/CwSryTrlxj0V5KAVfPaue6X6yF595mYg=="
+    ]
+  },
+  "proof_shape": {
+    "t": "key.proof",
+    "v": 2
+  },
+  "public_key": "ecdsa-sha2-nistp384 AAAAE2VjZHNhLXNoYTItbmlzdHAzODQAAAAIbmlzdHAzODQAAABhBHLM3jN1N2IkXgFdqS5I+gKElVItxCNWx+PfUdz1al4Z3nQqzToZ95rzctyXBfVg2Fe5BRGgQGrBN75htpWZzkyGwcUxCu3MT/CwSryTrlxj0V5KAVfPaue6X6yF595mYg==",
+  "transcripts": {
+    "domain": "aries-keyproof-v2",
+    "note": "Each part is an SSH string: a 32-bit big-endian length and the bytes. v2 is domain, URL, nonce, public key blob, exporter. The exporter is empty when bind is none. ECDSA signatures are randomized, so the fixture holds the transcript the key signs, not a signature.",
+    "v2_none_hex": "0000001161726965732d6b657970726f6f662d76320000001968747470733a2f2f61726965732e6578616d706c652e636f6d000000201111111111111111111111111111111111111111111111111111111111111111000000880000001365636473612d736861322d6e69737470333834000000086e69737470333834000000610472ccde33753762245e015da92e48fa028495522dc42356c7e3df51dcf56a5e19de742acd3a19f79af372dc9705f560d857b90511a0406ac137be61b69599ce4c86c1c5310aedcc4ff0b04abc93ae5c63d15e4a0157cf6ae7ba5fac85e7de666200000000",
+    "v2_tls_exporter_hex": "0000001161726965732d6b657970726f6f662d76320000001968747470733a2f2f61726965732e6578616d706c652e636f6d000000201111111111111111111111111111111111111111111111111111111111111111000000880000001365636473612d736861322d6e69737470333834000000086e69737470333834000000610472ccde33753762245e015da92e48fa028495522dc42356c7e3df51dcf56a5e19de742acd3a19f79af372dc9705f560d857b90511a0406ac137be61b69599ce4c86c1c5310aedcc4ff0b04abc93ae5c63d15e4a0157cf6ae7ba5fac85e7de6662000000202222222222222222222222222222222222222222222222222222222222222222"
+  },
+  "url": "https://aries.example.com"
+}

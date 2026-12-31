@@ -1,0 +1,12 @@
+{
+  "export_note": "ariesd exports these names once ar-ycqn6kic lands. Until then an exported event reports other. This change does not edit internal/server/export.go.",
+  "hello_and_usage": [
+    "langchain",
+    "langgraph",
+    "crewai",
+    "autogen",
+    "adk",
+    "sdk"
+  ],
+  "in_house": "sdk"
+}
