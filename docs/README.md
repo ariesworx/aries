@@ -14,6 +14,7 @@ pages, with a navigation in this map's order.
 
 | Guide | Covers |
 |---|---|
+| [Quickstart](quickstart.md) | Try Aries in Docker in a few minutes, for evaluation: one compose file from released images, with optional sign-in and dashboards |
 | [Installing Aries](install.md) | Install options, manual downloads, building from source, verifying releases, upgrades and uninstalling |
 | [Set up an environment](setup.md) | A recipe for each place an agent runs (a laptop, a worktree, a cloud session, a CI job, Claude Desktop), each ending in `aries doctor`, and every `doctor` failure with its fix |
 | [Claude Code](claude-code-setup.md) | Setup, the per-vendor worker key, the session variables, the guard and troubleshooting |
@@ -39,7 +40,7 @@ pages, with a navigation in this map's order.
 |---|---|
 | [Running a server](server.md) | Setup step by step or with the installer, principals, admins, sign-in, settings, limits, observability, upgrades, backups, troubleshooting |
 | [Operating with Claude Code](server.md#operate-a-server-with-claude-code) | The `aries-ops` plugin: deploy and run a server by talking to Claude, with every change shown and approved first |
-| [Deployment examples](deploy/README.md) | [Local](deploy/local.md), [team](deploy/team.md) and [enterprise](deploy/enterprise.md) deployments with costs, [Google Cloud](deploy/gcp.md) with the installer's default profile, the [Docker test server](deploy/docker.md) and the [production ariesd image](deploy/ariesd-image.md) |
+| [Deployment examples](deploy/README.md) | [Local](deploy/local.md), [team](deploy/team.md) and [enterprise](deploy/enterprise.md) deployments with costs, [Google Cloud](deploy/gcp.md) with the installer's default profile, the [Docker test server](deploy/docker.md) and the [production ariesd image](deploy/ariesd-image.md); Kubernetes is a design, not yet built ([kubernetes.md](design/kubernetes.md)) |
 | [Upgrading to 0.5](upgrade-to-0.5.md) | From v0.4.0 to v0.5.0: reinstalling `aries`, what to remove, and setting up a new server |
 | [Security model](security-model.md) | Identity, host keys, who may change what, the database role, untrusted text, the outbox and cache, releases, CI checks, dependencies |
 | [Security policy](../SECURITY.md) | How to report a vulnerability privately, and which releases get fixes |

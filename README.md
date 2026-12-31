@@ -176,12 +176,15 @@ each are.
 
 **Someone deciding whether to adopt it**
 
-1. [What adopting Aries means](#what-adopting-aries-means), above, then
+1. Try it on your own computer with Docker: from the next release, the
+   [Quickstart](docs/quickstart.md) starts a server and prints what to
+   run, with no keys or certificates to make by hand.
+2. [What adopting Aries means](#what-adopting-aries-means), above, then
    [the principles](docs/design/aries.md#1-principles) and the
    [security model](docs/security-model.md).
-2. [The roadmap](docs/roadmap.md) and what v1.0.0 needs
+3. [The roadmap](docs/roadmap.md) and what v1.0.0 needs
    ([exit criteria](docs/design/v1-exit-criteria.md)).
-3. [The license](#license) and the
+4. [The license](#license) and the
    [contributor agreement](CONTRIBUTING.md#license-and-contributor-agreement).
 
 ## Install

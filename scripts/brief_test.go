@@ -13,7 +13,7 @@ import (
 	"github.com/ariesworx/aries/internal/proto"
 )
 
-var updateBrief = flag.Bool("update", false, "record the brief template's new version in testdata/brief-versions.golden")
+var update = flag.Bool("update", false, "record the brief template's new version in testdata/brief-versions.golden, and write deploy/quickstart/compose.yaml from its template (quickstart_test.go)")
 
 const briefGolden = "testdata/brief-versions.golden"
 
@@ -54,7 +54,7 @@ func TestBriefTemplate(t *testing.T) {
 		t.Fatalf("%s changed but its version did not: raise its version: to %d, then run go test ./scripts/ -run TestBriefTemplate -update", brief.File, last+1)
 	case tp.Version <= last:
 		t.Fatalf("%s is at version %d, not above the last recorded, %d: raise it to %d", brief.File, tp.Version, last, last+1)
-	case !*updateBrief:
+	case !*update:
 		t.Fatalf("%s's version %d is not recorded: run go test ./scripts/ -run TestBriefTemplate -update", brief.File, tp.Version)
 	default:
 		line := fmt.Sprintf("%s %s\n", tp.Name(), tp.Sum())

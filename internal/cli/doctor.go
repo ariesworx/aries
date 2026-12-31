@@ -59,6 +59,7 @@ func (r *runner) doctorInput(harness, cwd string) doctor.Input {
 	return doctor.Input{
 		Dir: r.dir, DirGiven: r.dir != "." && !r.dirFromHook, Cwd: cwd, Harness: harness, Version: r.env.Version, GOOS: r.env.GOOS,
 		Getenv: r.env.Getenv, LookupEnv: r.env.LookupEnv, Home: r.env.UserHomeDir, Executable: r.env.Executable, LookPath: r.env.LookPath, Now: r.env.Now,
+		Ancestry: r.env.Ancestry,
 	}
 }
 

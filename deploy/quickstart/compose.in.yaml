@@ -1,0 +1,267 @@
+# The Aries quickstart: a server to evaluate Aries on your own machine,
+# from released images, in one file (docs/quickstart.md). For
+# evaluation, not production: docs/deploy/ has the deployments.
+#
+#   mkdir aries-eval && cd aries-eval
+#   curl -fsSLO https://raw.githubusercontent.com/ariesworx/aries/main/deploy/quickstart/compose.yaml
+#   docker compose up -d --wait && cat aries-quickstart/next.txt
+#
+# Needs Docker with Compose 2.24 or later. Everything listens on
+# 127.0.0.1 alone. The first start makes a CA, the server's certificate,
+# your key and a first project; it writes .aries.yaml and
+# aries-quickstart/ beside this file, and next.txt says what to run.
+# Secrets stay on the volumes, mode 0600, and are never printed.
+#
+# Profiles, each optional:
+#
+#   docker compose --profile identity up -d --wait
+#       Keycloak, a local identity provider, so that `aries login` can be
+#       tried: http://keycloak.localhost:8180, two test people.
+#   QUICKSTART_OBSERVE=1 docker compose --profile observe up -d --wait
+#       ariesd's metrics, traces and logs, in Grafana with Aries's
+#       dashboards at http://127.0.0.1:3000 (a Collector, Prometheus,
+#       Tempo and Loki in one image).
+#
+# Variables, each optional:
+#   QUICKSTART_USER           your principal, alice by default; set it
+#                             before the first start
+#   QUICKSTART_PORT           the HTTPS port, 8443 by default
+#   QUICKSTART_IDENTITY_PORT  Keycloak's port, 8180 by default
+#   QUICKSTART_GRAFANA_PORT   Grafana's port, 3000 by default
+#   QUICKSTART_ARIESD         the ariesd image, for testing another build
+#
+# Stop with `docker compose down`; start over with `docker compose down
+# -v`, then delete .aries.yaml and aries-quickstart/.
+#
+# This file is generated from deploy/quickstart/compose.in.yaml, with the
+# scripts and settings it names written in as configs, by
+# `go test ./scripts/ -run TestQuickstartCompose -update`: edit those.
+name: aries-quickstart
+
+# The ariesd image of a release, pinned by digest. No release has
+# published one yet: until then QUICKSTART_ARIESD names a build
+# (docs/quickstart.md, "Before the first release").
+x-ariesd: &ariesd
+  image: ${QUICKSTART_ARIESD:?no release has published the ariesd image yet; set QUICKSTART_ARIESD to a build of it (docs/quickstart.md)}
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  tmpfs:
+    - /tmp:mode=1777
+    - /run/aries:uid=65532,gid=65532,mode=0700
+  volumes:
+    - etc:/etc/aries:ro
+    - home:/var/lib/aries
+
+services:
+  # The database: Docker's official image, given a superuser password
+  # nobody keeps and a role of ariesd's own with a generated password,
+  # as the Docker test server's is (deploy/docker/postgres). It
+  # publishes no port.
+  postgres:
+    # Docker's official image (Debian trixie); deploy/docker's digest
+    image: postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+    entrypoint: ["bash", "/opt/aries/postgres.sh"]
+    command: ["postgres"]
+    configs:
+      - source: postgres-entrypoint
+        target: /opt/aries/postgres.sh
+        mode: 0555
+      - source: postgres-init
+        target: /docker-entrypoint-initdb.d/aries.sh
+        mode: 0555
+    volumes:
+      - postgres:/var/lib/postgresql
+      - dbsecret:/aries-db
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -q -h 127.0.0.1 -U postgres -d postgres && test -s /aries-db/password"]
+      start_period: 60s
+      start_interval: 1s
+      interval: 10s
+    restart: unless-stopped
+
+  # The first start's setup, and the config on every start
+  # (deploy/quickstart/setup.sh), on the Postgres image for its bash and
+  # openssl. It writes .aries.yaml and aries-quickstart/ into this
+  # file's directory, which it mounts.
+  setup:
+    image: postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+    entrypoint: ["bash", "/opt/aries/setup.sh"]
+    user: root
+    environment:
+      QUICKSTART_USER: ${QUICKSTART_USER:-alice}
+      QUICKSTART_PORT: ${QUICKSTART_PORT:-8443}
+      QUICKSTART_IDENTITY_PORT: ${QUICKSTART_IDENTITY_PORT:-8180}
+      QUICKSTART_GRAFANA_PORT: ${QUICKSTART_GRAFANA_PORT:-3000}
+      QUICKSTART_OBSERVE: ${QUICKSTART_OBSERVE:-}
+    configs:
+      - source: setup
+        target: /opt/aries/setup.sh
+        mode: 0555
+    volumes:
+      - etc:/etc/aries
+      - dbsecret:/aries-db:ro
+      - identity:/run/aries-identity:ro
+      - .:/work
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
+    security_opt: [no-new-privileges:true]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+        required: false
+
+  # ariesd's own one-shot: the control store, the first project and
+  # your principal, from the file setup wrote. Safe to run again, so it
+  # runs on every start.
+  init:
+    <<: *ariesd
+    command: ["control", "init", "--name", "quickstart", "--authorized-keys", "/etc/aries/authorized_keys"]
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+
+  # The server, over HTTPS alone.
+  aries:
+    <<: *ariesd
+    command: ["serve"]
+    environment:
+      # With QUICKSTART_OBSERVE=1, ariesd pushes metrics, traces and logs
+      # to the observe profile's collector, by its name on the network.
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${QUICKSTART_OBSERVE:+http://observe:4318}
+      OTEL_LOGS_EXPORTER: ${QUICKSTART_OBSERVE:+otlp}
+    ports:
+      - 127.0.0.1:${QUICKSTART_PORT:-8443}:8443
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/ariesd", "status"]
+      start_period: 60s
+      start_interval: 1s
+      interval: 30s
+    restart: unless-stopped
+    depends_on:
+      init:
+        condition: service_completed_successfully
+
+  # Keycloak, with the identity profile: the realm `aries`, two people
+  # and the clients, made by deploy/docker/identity/identity.sh, which
+  # keeps the passwords and secrets it generates in 0600 files on its
+  # volume.
+  keycloak:
+    profiles: [identity]
+    # deploy/docker's digest
+    image: quay.io/keycloak/keycloak:26.8.2@sha256:8671e6d0c04be1cbad611282a4f01180c548af08a2b028686b00245e90c24406
+    entrypoint: ["bash", "/opt/aries/identity.sh"]
+    init: true
+    environment:
+      ARIES_IDENTITY_PORT: ${QUICKSTART_IDENTITY_PORT:-8180}
+      ARIES_HTTPS_PORT: ${QUICKSTART_PORT:-8443}
+    configs:
+      - source: identity
+        target: /opt/aries/identity.sh
+        mode: 0555
+    ports:
+      - 127.0.0.1:${QUICKSTART_IDENTITY_PORT:-8180}:${QUICKSTART_IDENTITY_PORT:-8180}
+    networks:
+      default:
+        aliases: [keycloak.localhost]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    volumes:
+      - identity:/opt/keycloak/data
+    healthcheck:
+      test: ["CMD", "test", "-e", "/tmp/aries-identity-ready"]
+      start_period: 180s
+      start_interval: 1s
+      interval: 30s
+    restart: unless-stopped
+
+  # Grafana's all-in-one OpenTelemetry image, with the observe profile
+  # and QUICKSTART_OBSERVE=1: a Collector, which ariesd pushes to by
+  # this service's name, Prometheus, Tempo and Loki, and Grafana with
+  # deploy/observability's dashboards at http://127.0.0.1:3000. Grafana
+  # lets anyone who reaches it in as an admin; it is published on
+  # 127.0.0.1 alone, and only with this profile.
+  observe:
+    profiles: [observe]
+    # deploy/docker's digest
+    image: grafana/otel-lgtm:0.43.0@sha256:6e5adca86c16a083ab3b0b64a2b023e0edf2ab4aafd2135482fabc2e0e443de2
+    ports:
+      - 127.0.0.1:${QUICKSTART_GRAFANA_PORT:-3000}:3000
+    depends_on:
+      aries:
+        condition: service_started
+    environment:
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/aries/dashboards/aries.json
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    security_opt: [no-new-privileges:true]
+    configs:
+      - source: grafana-dashboards
+        target: /otel-lgtm/grafana/conf/provisioning/dashboards/aries.yaml
+      - source: dashboard
+        target: /etc/aries/dashboards/aries.json
+      - source: dashboard-requests
+        target: /etc/aries/dashboards/aries-requests.json
+      - source: dashboard-traces-logs
+        target: /etc/aries/dashboards/aries-traces-logs.json
+      - source: dashboard-work
+        target: /etc/aries/dashboards/aries-work.json
+      - source: agents-dashboard
+        target: /etc/aries/dashboards/aries-agents.json
+    volumes:
+      - observe:/data
+    healthcheck:
+      test: ["CMD", "test", "-e", "/tmp/ready"]
+      start_period: 120s
+      start_interval: 2s
+      interval: 30s
+    restart: unless-stopped
+
+volumes:
+  etc:
+  home:
+  postgres:
+  dbsecret:
+  identity:
+  observe:
+
+# The files the services run and read, written in from the repository:
+# setup from deploy/quickstart/setup.sh, postgres-entrypoint and
+# postgres-init from deploy/docker/postgres, identity from
+# deploy/docker/identity/identity.sh, and the rest from
+# deploy/observability, each config named for its file. A `$` in them
+# is `$$` here, which Compose reads as `$`.
+configs:
+  setup:
+    content: |
+      @include deploy/quickstart/setup.sh
+  postgres-entrypoint:
+    content: |
+      @include deploy/docker/postgres/postgres.sh
+  postgres-init:
+    content: |
+      @include deploy/docker/postgres/init/aries.sh
+  identity:
+    content: |
+      @include deploy/docker/identity/identity.sh
+  grafana-dashboards:
+    content: |
+      @include deploy/observability/grafana-dashboards.yaml
+  dashboard:
+    content: |
+      @include deploy/observability/dashboard.json
+  dashboard-requests:
+    content: |
+      @include deploy/observability/dashboard-requests.json
+  dashboard-traces-logs:
+    content: |
+      @include deploy/observability/dashboard-traces-logs.json
+  dashboard-work:
+    content: |
+      @include deploy/observability/dashboard-work.json
+  agents-dashboard:
+    content: |
+      @include deploy/observability/agents-dashboard.json

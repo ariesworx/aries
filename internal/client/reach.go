@@ -19,7 +19,8 @@ import (
 //
 //   - Dial could not get through: the TCP connection or the IAP tunnel
 //     failed or timed out, the SSH handshake did (the server's closing
-//     the connection before it among them, [ClosedBeforeHandshake]),
+//     the connection before it among them, [ClosedBeforeHandshake], but
+//     not a server that offers no key exchange aries offers, below),
 //     sshd would not open a session or run the bridge, or the bridge
 //     closed before its welcome;
 //   - the bridge or the daemon answered the handshake unavailable: the
@@ -36,7 +37,8 @@ import (
 // the rest), the server's rate limits (busy, whose fix is to wait and
 // retry), an error that is no refusal (a canceled call, a result that
 // does not decode), and a program this machine lacks to reach the
-// server at all, which no later attempt from it would get past.
+// server at all, or an sshd that offers no key exchange aries offers,
+// which no later attempt from it would get past.
 func Unreachable(err error) bool {
 	if _, setup := errors.AsType[*setupError](err); setup {
 		return false
@@ -47,7 +49,9 @@ func Unreachable(err error) bool {
 
 // setupError is a refusal that says the way to the server is not set up
 // for the transport the config names, which no later attempt from here
-// gets past: this machine lacks gcloud, for a server behind IAP; or,
+// gets past: this machine lacks gcloud, for a server behind IAP; over
+// SSH, sshd offers no key exchange aries offers, such as one with only
+// finite-field Diffie-Hellman groups (kexRefused); or,
 // over HTTPS, a proxy on the way answered the upgrade with a 4xx, as
 // one that does not pass WebSocket upgrades does, or the server's URL
 // has no /v1/connect. It is a *proto.Error through Unwrap, and never

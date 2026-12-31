@@ -22,6 +22,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"github.com/ariesworx/aries/internal/dpop"
 	"github.com/ariesworx/aries/internal/keyproof"
 	"github.com/ariesworx/aries/internal/logs"
 	"github.com/ariesworx/aries/internal/proto"
@@ -322,14 +323,17 @@ func (w *web) handler() http.Handler {
 // WellKnown is what GET /.well-known/aries answers: the server's
 // version, the transports on, the ways to sign in ("key", the proof by
 // an SSH key, "signin", a sign-in at a provider, and "workload", a
-// workload's token exchanged), the providers, and the workload
-// providers.
+// workload's token exchanged), the providers, the workload providers,
+// and the algorithms of the DPoP proofs a sign-in may make, the one
+// preferred first. A server older than ES384 sends no dpop_algs, and an
+// aries reading none makes a P-256 key (ES256).
 type WellKnown struct {
 	Version    string         `json:"version"`
 	Transports []string       `json:"transports"`
 	Auth       []string       `json:"auth"`
 	Providers  []WellProvider `json:"providers,omitempty"`
 	Workloads  []WellWorkload `json:"workloads,omitempty"`
+	DPoPAlgs   []string       `json:"dpop_algs,omitempty"`
 }
 
 // WellWorkload is a workload provider a service principal may sign in
@@ -364,6 +368,9 @@ func (w *web) wellKnown(rw http.ResponseWriter, _ *http.Request) {
 		for _, p := range a.workload.Providers {
 			out.Workloads = append(out.Workloads, WellWorkload{Name: p.Name(), Kind: p.Kind(), Audience: p.Audience(), Bound: p.Bound()})
 		}
+	}
+	if w.s.auth != nil {
+		out.DPoPAlgs = dpop.Algs()
 	}
 	rw.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(rw).Encode(out)
@@ -447,7 +454,7 @@ func (w *web) connect(rw http.ResponseWriter, r *http.Request) {
 			if !behind && perr.Code == proto.CodeAuth {
 				w.s.authFails.take(key, w.s.now())
 			}
-			rw.Header().Set("WWW-Authenticate", `DPoP algs="ES256", error="invalid_token"`)
+			rw.Header().Set("WWW-Authenticate", `DPoP algs="`+strings.Join(dpop.Algs(), " ")+`", error="invalid_token"`)
 			status := http.StatusUnauthorized
 			if perr.Code == proto.CodeBusy {
 				status = http.StatusServiceUnavailable

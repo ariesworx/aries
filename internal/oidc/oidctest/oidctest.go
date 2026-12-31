@@ -2,7 +2,8 @@
 // process and on loopback: a discovery document, a key set, an
 // authorization endpoint that signs in whoever the test says without a
 // page, and a token endpoint that checks the client's secret and PKCE
-// and returns an ID token signed ES256. It is what the verifier's tests,
+// and returns an ID token signed ES256, or ES384 with the option ES384.
+// It is what the verifier's tests,
 // the server's sign-in tests and the end-to-end sign-in run against;
 // Keycloak, in the Docker test server, is the real one (docs/deploy/docker.md).
 package oidctest
@@ -82,11 +83,18 @@ type grant struct {
 // Option changes a stand-in New starts.
 type Option func(*options)
 
-type options struct{ path string }
+type options struct {
+	path  string
+	es384 bool
+}
 
 // Path serves the issuer under path, as Entra's is under its tenant and
 // version: https://127.0.0.1:PORT/PATH.
 func Path(path string) Option { return func(o *options) { o.path = path } }
+
+// ES384 has the issuer sign with a P-384 key, ES384, and publish it
+// marked so, rather than ES256 with a P-256 key.
+func ES384() Option { return func(o *options) { o.es384 = true } }
 
 // New starts a stand-in that signs alice@example.com in, and stops it
 // when the test ends.
@@ -96,7 +104,11 @@ func New(t testing.TB, opts ...Option) *Issuer {
 	for _, opt := range opts {
 		opt(&o)
 	}
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	curve := elliptic.P256()
+	if o.es384 {
+		curve = elliptic.P384()
+	}
+	key, err := ecdsa.GenerateKey(curve, rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,9 +177,12 @@ func (i *Issuer) JWKS() []byte { return i.JWKSAs(i.kid) }
 func (i *Issuer) JWKSAs(kid string) []byte {
 	j, err := jose.PublicJWK(&i.key.PublicKey, kid)
 	if err != nil {
-		panic(err) // a P-256 key always has a JWK
+		panic(err) // a P-256 or P-384 key always has a JWK
 	}
 	j.Use, j.Alg = "sig", jose.AlgES256
+	if i.key.Curve == elliptic.P384() {
+		j.Alg = jose.AlgES384
+	}
 	b, _ := json.Marshal(jose.Set{Keys: []jose.JWK{j}})
 	return b
 }

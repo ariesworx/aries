@@ -242,7 +242,7 @@ as keys (`internal/server/keys.go`) and, with the installer, a drop-in
 
 | What | Where | Algorithm | Who chooses | Threat | Listed |
 |---|---|---|---|---|---|
-| Client key exchange | `internal/client/conn.go:217-235` (no `KeyExchanges`) | x/crypto's default list, in order: `mlkem768x25519-sha256`, `curve25519-sha256`, `ecdh-sha2-nistp256`, `-nistp384`, `-nistp521`, `diffie-hellman-group14-sha256`, `diffie-hellman-group14-sha1` (`ssh/common.go:98-106`) | Library default; the server's sshd picks from it | Now, unless the hybrid is negotiated | X25519, P-256, DH groups |
+| Client key exchange | `internal/client/conn.go:168-174` (`keyExchanges`), set at `conn.go:248` | As built by P0: `mlkem768x25519-sha256`, `curve25519-sha256`, `ecdh-sha2-nistp384`, `-nistp521`, `-nistp256`, no finite-field group; before P0, x/crypto's default, with `diffie-hellman-group14-sha256` and `diffie-hellman-group14-sha1` last (`ssh/common.go:98-106`) | Aries's list; the server's sshd picks from it | Now, unless the hybrid is negotiated | X25519, P-256, DH groups |
 | Server key exchange | the operator's sshd | sshd's `KexAlgorithms`. **Ubuntu 24.04 LTS, which the installer supports, ships OpenSSH 9.6p1** (Launchpad, noble, `1:9.6p1-3ubuntu13.21`); its `ssh -Q kex`, run in this session on 24.04.5, lists no `mlkem768x25519-sha256`, and its only post-quantum exchange is `sntrup761x25519-sha512@openssh.com`, which x/crypto v0.61.0 does not implement. Against a 24.04 sshd, Aries's client therefore negotiates `curve25519-sha256`, classical. Ubuntu 26.04's OpenSSH 10.2 offers `mlkem768x25519-sha256` first by default (from its source's `myproposal.h`, P0) | Operator; the installer adds `^mlkem768x25519-sha256` only where `sshd -T` lacks it and sshd takes it (P1, as built) | **Now**, on every 24.04 server with SSH on | X25519 |
 | Host key accepted by the client | `internal/client/conn.go:220` | `ssh-ed25519` only, pinned by SHA-256 fingerprint (`server.host_keys`, `conn.go:221-233`) | Aries | Later (an impersonated server) | Ed25519 |
 | Host key the installer requires | `install-server.sh:864-865`, fingerprint read at `:1699` | sshd's Ed25519 host key | Aries's installer | Later | Ed25519 |
@@ -294,12 +294,20 @@ none of them, and `go.mod` has no `godebug` line.
 
 | What | Where | Algorithm | Who chooses | Threat | Listed |
 |---|---|---|---|---|---|
-| JWS verification | `internal/jose/jose.go:31-32`, `:95`, `:121-147`; RSA floor 2048 (`:40`, `:129`, `:271`); EC keys P-256 only (`:138`, `:234`, `:287`) | RS256, ES256 | Aries (the only two it reads) | Later | P-256 (RSA not listed) |
-| ID tokens of `login: providers` | `internal/oidc/verify.go:349-357`, `internal/oidc/provider.go:523` | RS256 or ES256, as the provider signs | Identity provider | Later | P-256 if ES256 |
-| Workload tokens (GitHub Actions, Google Cloud, Azure) | `internal/oidc/workload.go:336` | As the platform signs, within RS256 and ES256 | Platform | Later | as above |
-| DPoP proofs | `internal/dpop/dpop.go:84` (key), `:106`, `:147` (sign), `:171-183` (verify); advertised at `internal/server/signin.go:256` and `internal/server/https.go:413` | ES256, P-256 only | Aries, both ends | Later (a stolen token used with a forged proof) | P-256 |
-| DPoP key on disk | `internal/client/signin.go:22-31`, `:128`, `:145` | The P-256 private key, 0600 in a 0700 directory | Aries | Later | P-256 |
-| Key proof over HTTPS | `internal/keyproof/keyproof.go:144-218`, `:273`; checked at `internal/server/https.go:607-640` | The SSH key's own signature (Ed25519, ECDSA, RSA with SHA-256 or SHA-512) over a v2 transcript bound to the TLS exporter; a v1 proof, from protocol 8's aries, binds no TLS session and is accepted unless `https: refuse_key_proof_v1` is set (`https.go:91-96`, `:617`) | The person's key type | Later | Ed25519, P-256 |
+| JWS verification | `internal/jose/jose.go` (`ecAlgs`, `Verify`, `PublicKey`); RSA floor 2048 | RS256, ES256, ES384 (P3 R1, below); each EC key only under its own curve's algorithm | Aries (the only three it reads) | Later | P-256 if ES256 (RSA not listed) |
+| ID tokens of `login: providers` | `internal/oidc/verify.go` (`Verify`, which records `Claims.Alg`), `internal/oidc/provider.go` (`Identity.Alg`) | RS256, ES256 or ES384, as the provider signs; an ES256 one is logged as `signin.legacy_alg` | Identity provider | Later | P-256 if ES256 |
+| Workload tokens (GitHub Actions, Google Cloud, Azure) | `internal/oidc/workload.go` | As the platform signs, within RS256, ES256 and ES384; ES256 logged as above | Platform | Later | as above |
+| DPoP proofs | `internal/dpop/dpop.go` (`NewKey`, `NewKeyFor`, `Proof`, `Check`); advertised as `dpop.Algs()` in `/.well-known/aries`'s `dpop_algs`, `internal/server/signin.go`'s metadata and `internal/server/https.go`'s `WWW-Authenticate` | ES384 with P-384 by an R1 `aries`; ES256 with P-256 by an older one or at an older server, accepted and logged as `signin.legacy_alg` until R2 | Aries, both ends | Later (a stolen token used with a forged proof) | P-256 while ES256 is accepted |
+| DPoP key on disk | `internal/client/signin.go`, read by `dpop.ParseKey` | The P-384 private key (P-256 for a sign-in made before R1, or at an older server), 0600 in a 0700 directory | Aries | Later | P-256 for those |
+| Key proof over HTTPS | `internal/keyproof/keyproof.go` (`Sign`, `SignV2`, `verify`); checked at `internal/server/https.go` | The SSH key's own signature (Ed25519, ECDSA, ML-DSA, RSA with SHA-256 or SHA-512; P-384, ML-DSA-65 and ML-DSA-87 held by `TestSignVerify` and `TestSignVerifyV2`) over a v2 transcript bound to the TLS exporter; a v1 proof, from protocol 8's aries, binds no TLS session and is accepted unless `https: refuse_key_proof_v1` is set | The person's key type | Later | Ed25519, P-256 |
+
+**As built, 31 Dec 2026 (P3, R1, part A, PR 647).** The rows above
+were surveyed at ES256 alone; they now say what PR 647 built: ES384 in
+`internal/jose` and DPoP, P-384 DPoP keys chosen by `dpop_algs`, the
+`signin.legacy_alg` event for every ES256 signature accepted (PQ-5),
+and the key proof held to P-384 and ML-DSA by test, with no change to
+its code. The line numbers the survey cited elsewhere in §3 are as of
+its writing.
 | Server's access tokens | `internal/server/signin.go:510-514`; `internal/store/control_signin.go:56-58`, `:86-101` | Opaque random tokens, kept as SHA-256; bound to the DPoP key's thumbprint | Aries | Not affected (no public key; a 256-bit hash) | No |
 | PKCE | `internal/server/signin.go:382`, `:579`; `internal/client/login.go:174` | S256 | Aries | Not affected | No |
 
@@ -338,9 +346,9 @@ At the pinned versions, read from their source:
 | x/crypto v0.61.0 `acme/autocert` | P-256 and RSA 2048 keys only, chosen by the library (`autocert.go:636-638`, `:940`) | as cited |
 | pgx v5.13.0 | Go's TLS defaults; SCRAM-SHA-256 and -PLUS | `pgconn/config.go:945`, `pgconn/auth_scram.go:39-40` |
 
-What no pinned library offers: an ES384 or ML-DSA JWS in `internal/jose`
+What no pinned library offers: an ML-DSA JWS in `internal/jose`
 (Aries's own code, standard library only, so this is work, not a
-dependency); a P-384 or ML-DSA certificate from `autocert`; an
+dependency; ES384 is built, §3.3); a P-384 or ML-DSA certificate from `autocert`; an
 ML-DSA SSH private key in OpenSSH's format; an ML-KEM-1024 SSH key
 exchange; an ML-DSA
 `checksums.txt` signature (Go has the primitive; the tool and the
@@ -471,6 +479,16 @@ in it.
 - **Operator:** nothing. The release notes say the client no longer
   offers the groups.
 - **Target (decided):** R1, the next release.
+
+**As built (P0, 31 December 2026).** `keyExchanges` in
+`internal/client/conn.go` is the list above, held by
+`TestKeyExchanges`. A server that offers none of it is refused by
+`kexRefused`, a setup error, never `Unreachable`, so nothing is queued
+for it; its fix asks for `KexAlgorithms +curve25519-sha256`, and
+`mlkem768x25519-sha256` where `ssh -Q kex` lists it, since adding the
+hybrid to an sshd before 9.9 fails `sshd -t`. Ubuntu 24.04 was checked
+with `ssh -Q kex` and 26.04 from its source (`myproposal.h`), not run:
+neither is refused. The MACs are unchanged.
 
 ### 5.2 P1: hybrid key exchange wherever traffic can be recorded
 
@@ -695,6 +713,13 @@ operator asks the peer to move.
 5. **Identity providers and workloads.** `internal/jose` accepts ES384
    and RS256 as now; `aries admin status` reports which algorithms
    providers signed with, so an operator can ask theirs to move.
+   **As built, 31 Dec 2026 (PR 647):** not in `aries admin status`, as
+   the maintainer decided: the server logs each ID or workload token
+   signed ES256 as `signin.legacy_alg` (`signed` `id_token` or
+   `workload_token`, with the principal, the provider and the sign-in),
+   and docs/server.md, Moving off ES256, says how an operator finds the
+   lines. DPoP proofs in ES256 are logged the same way, at a sign-in's
+   grant and at most once an hour at its connections.
 
 - **Breaks:** in R2, every Ed25519 and P-256 key not covered by the
   allow setting, and at its removal every one; R1's announcement and

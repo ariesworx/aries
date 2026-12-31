@@ -58,8 +58,10 @@ checksums verify against the signing key in the source
 
 ## Scope
 
-In scope: `aries` and `ariesd` as released from this repository, and
-`sextant`, which has no release yet, as built from it; the installers
+In scope: `aries` and `ariesd` as released from this repository;
+`aries-relay`, the event-export relay, from the first release that ships
+it (none has yet); `sextant`, which has no release yet, as built
+from it; the installers
 (`install.sh`, `install-server.sh`); the release process and the signing key; and the deployment files in
 `deploy/`.
 

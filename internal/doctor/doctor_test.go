@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -103,14 +104,173 @@ func TestWorksFromHere(t *testing.T) {
 // and the result line says both.
 func TestToolsMissing(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t)
+	f := newClaudeFixture(t)
 	f.serveHTTPS()
 	r, text, _ := f.run()
 	if !r.Usable || r.Exit() != 1 {
 		t.Errorf("Usable = %t, Exit() = %d, want true and 1\n%s", r.Usable, r.Exit(), text)
 	}
+	if s := step(t, r, "mcp"); s.Status != Fail || strings.Contains(s.Found, "no agent harness") || len(s.Fixes) == 0 {
+		t.Errorf("mcp = %s %q %v, want a failure with its fix, as to an agent", s.Status, s.Found, s.Fixes)
+	}
 	if !strings.HasSuffix(text, "result                 aries works from here; not set up for this harness: mcp\n") {
 		t.Errorf("text does not end with the result naming mcp:\n%s", text)
+	}
+}
+
+// noteHarness is what leads a step's finding when no agent is signaled.
+const noteHarness = "no harness found, not needed: "
+
+// setupTail is the result line's end when no agent is signaled and mcp
+// or hook found nothing set up.
+const setupTail = "; no agent harness found: to set one up, run aries setup AGENT --write in the checkout, as aries setup claude-code --write"
+
+// TestNoHarness is the case of a person with no agent, as an evaluator
+// from a terminal: aries works, so doctor exits 0, what the harness's
+// files lack is a note with no fix, and the setup fix is on the result
+// line once.
+func TestNoHarness(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.serveHTTPS()
+	r, text, js := f.run()
+	if !r.Usable || r.Exit() != 0 {
+		t.Errorf("Usable = %t, Exit() = %d, want true and 0\n%s", r.Usable, r.Exit(), text)
+	}
+	if s := step(t, r, "mcp"); !strings.Contains(s.Found, "no aries entry Claude Code reads from "+strconv.Quote(f.repo)) {
+		t.Errorf("mcp = %q, want it to name the harness whose files were read, and the directory whole", s.Found)
+	}
+	if !strings.HasSuffix(text, "result                 aries works from here"+setupTail+"\n") {
+		t.Errorf("text does not end with the result and the setup fix:\n%s", text)
+	}
+	if !strings.Contains(js, `"doctor":1,"usable":true,`) || !strings.Contains(js, `{"step":"mcp","status":"note","found":"`+noteHarness) || strings.Contains(js, "to set one up") {
+		t.Errorf("JSON = %s, want version 1, usable, mcp a note and no setup hint", js)
+	}
+
+	// Set up, it says nothing of a harness on the result line.
+	f.setUpClaude()
+	r, text, _ = f.run()
+	if !strings.HasSuffix(text, "result                 aries works from here\n") || r.Exit() != 0 {
+		t.Errorf("set up: Exit() = %d, want 0 and the plain result:\n%s", r.Exit(), text)
+	}
+
+	// The chain's failure still fails.
+	g := newFixture(t)
+	r, text, _ = g.run()
+	if r.Usable || r.Exit() != 1 || !strings.Contains(text, "aries does not work from here: config"+setupTail) {
+		t.Errorf("no config: Usable = %t, Exit() = %d, want false and 1, and both on the result line:\n%s", r.Usable, r.Exit(), text)
+	}
+}
+
+// TestNoHarnessSteps pins which steps become notes with no agent: each
+// that reads the harness's files, where it would fail or warn, and not
+// git or gh, which check the machine.
+func TestNoHarnessSteps(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		step string
+		set  func(t *testing.T, f *fixture)
+		// was is the step's status in an agent's session.
+		was Status
+	}{
+		{"mcp", func(*testing.T, *fixture) {}, Fail},
+		{"hook", func(*testing.T, *fixture) {}, Warn},
+		{"guard", func(*testing.T, *fixture) {}, Warn},
+		{"approval", func(t *testing.T, f *fixture) {
+			f.setUpClaude()
+			writeFile(t, f.home, ".claude.json", `{"projects":{`+jsonString(f.repo)+`:{"disabledMcpjsonServers":["aries"]}}}`)
+		}, Warn},
+		{"permissions", func(t *testing.T, f *fixture) {
+			writeFile(t, f.repo, ".claude/settings.json", `{"permissions":{"deny":["Bash(aries lock:*)"]}}`)
+		}, Warn},
+	}
+	for _, tc := range tests {
+		t.Run(tc.step, func(t *testing.T) {
+			t.Parallel()
+			for _, agent := range []bool{true, false} {
+				f := newFixture(t)
+				if agent {
+					f.in.Harness = "claude-code"
+				}
+				f.serveHTTPS()
+				tc.set(t, f)
+				s := step(t, f.runReport(), tc.step)
+				switch {
+				case agent && (s.Status != tc.was || len(s.Fixes) == 0 || strings.HasPrefix(s.Found, noteHarness)):
+					t.Errorf("in Claude Code: %s = %s %q %v, want %s with its fixes", tc.step, s.Status, s.Found, s.Fixes, tc.was)
+				case !agent && (s.Status != Note || len(s.Fixes) != 0 || !strings.HasPrefix(s.Found, noteHarness)):
+					t.Errorf("no agent: %s = %s %q %v, want a note saying so, with no fix", tc.step, s.Status, s.Found, s.Fixes)
+				}
+			}
+		})
+	}
+
+	// git and gh check the machine: a warning stays one.
+	f := newFixture(t)
+	f.serveHTTPS()
+	f.fail["git -C "+f.repo+" config user.name"] = true
+	f.fail["gh auth status"] = true
+	r := f.runReport()
+	for _, name := range []string{"git", "gh"} {
+		if s := step(t, r, name); s.Status != Warn || len(s.Fixes) == 0 || strings.HasPrefix(s.Found, noteHarness) {
+			t.Errorf("no agent: %s = %s %q %v, want a warning with its fix", name, s.Status, s.Found, s.Fixes)
+		}
+	}
+}
+
+// TestNoHarnessSignals pins that any sign of an agent keeps its steps as
+// they are in its session, a harness's variable that names none
+// included: only with none at all is mcp a note.
+func TestNoHarnessSignals(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		set  func(f *fixture)
+		note bool
+	}{
+		{"nothing", func(*fixture) {}, true},
+		{"CLAUDECODE", func(f *fixture) { f.env["CLAUDECODE"] = "1" }, false},
+		{"CLAUDE_CODE_SESSION_ID", func(f *fixture) { f.env["CLAUDE_CODE_SESSION_ID"] = "s-1" }, false},
+		{"CODEX_THREAD_ID", func(f *fixture) { f.env["CODEX_THREAD_ID"] = "t-1" }, false},
+		{"CODEX_SANDBOX", func(f *fixture) { f.env["CODEX_SANDBOX"] = "seatbelt" }, false},
+		{"GEMINI_CLI", func(f *fixture) { f.env["GEMINI_CLI"] = "1" }, false},
+		{"CURSOR_AGENT", func(f *fixture) { f.env["CURSOR_AGENT"] = "1" }, false},
+		{"ARIES_HARNESS", func(f *fixture) { f.env["ARIES_HARNESS"] = "claude-code" }, false},
+		{"an ancestor", func(f *fixture) { f.in.Ancestry = func() string { return "claude" } }, false},
+		{"no ancestor", func(f *fixture) { f.in.Ancestry = func() string { return "" } }, true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			f.serveHTTPS()
+			tc.set(f)
+			r, text, _ := f.run()
+			s := step(t, r, "mcp")
+			if tc.note {
+				if s.Status != Note || r.Exit() != 0 {
+					t.Errorf("mcp = %s, Exit() = %d, want a note and 0:\n%s", s.Status, r.Exit(), text)
+				}
+				return
+			}
+			if s.Status != Fail || len(s.Fixes) == 0 || r.Exit() != 1 || strings.Contains(text, noteHarness) || strings.Contains(text, "to set one up") {
+				t.Errorf("mcp = %s %v, Exit() = %d, want a failure with its fix, exit 1 and no note of a harness:\n%s", s.Status, s.Fixes, r.Exit(), text)
+			}
+		})
+	}
+}
+
+// TestNoHarnessStep pins that --step with a step of the harness's files
+// is a recheck as an agent's session runs it: it prints no result line,
+// so a note would read as a pass with nothing to do.
+func TestNoHarnessStep(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.serveHTTPS()
+	f.in.Step = "mcp"
+	r, text, _ := f.run()
+	if s := step(t, r, "mcp"); s.Status != Fail || len(s.Fixes) == 0 || r.Exit() != 1 || strings.Contains(text, noteHarness) {
+		t.Errorf("--step mcp: mcp = %s %v, Exit() = %d, want a failure with its fix and exit 1:\n%s", s.Status, s.Fixes, r.Exit(), text)
 	}
 }
 
@@ -248,7 +408,7 @@ func TestOnlyStep(t *testing.T) {
 // so, and the agent's steps still run.
 func TestSetupMode(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t)
+	f := newClaudeFixture(t)
 	f.serveHTTPS()
 	f.in.Setup = true
 	r, text, _ := f.run()
@@ -399,21 +559,30 @@ func TestTextBudget(t *testing.T) {
 	if d := os.Getenv("GOTMPDIR"); d != "" {
 		tmps = append([]string{filepath.Clean(d)}, tmps...)
 	}
-	for name, f := range scenarios(t) {
-		f.env["CLAUDECODE"] = "1"
-		_, text, _ := f.run()
-		for _, tmp := range tmps {
-			text = strings.ReplaceAll(text, tmp, "/tmp")
-		}
-		if n := (len(text) + 2) / 3; n > 800 {
-			t.Errorf("%s: text is about %d tokens, want at most 800:\n%s", name, n, text)
-		}
-		if n := strings.Count(text, "\n"); n > 30 {
-			t.Errorf("%s: text is %d lines:\n%s", name, n, text)
-		}
-		for _, s := range Run(t.Context(), f.in).Steps {
-			if len(s.Found) > maxFound+len("…") {
-				t.Errorf("%s: %s's found is %d bytes, want at most about %d", name, s.Step, len(s.Found), maxFound)
+	for scenario, f := range scenarios(t) {
+		// Each scenario as an agent's session prints it and as a person
+		// with no agent sees it, its notes and the result's setup tail.
+		for _, agent := range []bool{true, false} {
+			name := scenario + ", no agent"
+			delete(f.env, "CLAUDECODE")
+			if agent {
+				name = scenario
+				f.env["CLAUDECODE"] = "1"
+			}
+			_, text, _ := f.run()
+			for _, tmp := range tmps {
+				text = strings.ReplaceAll(text, tmp, "/tmp")
+			}
+			if n := (len(text) + 2) / 3; n > 800 {
+				t.Errorf("%s: text is about %d tokens, want at most 800:\n%s", name, n, text)
+			}
+			if n := strings.Count(text, "\n"); n > 30 {
+				t.Errorf("%s: text is %d lines:\n%s", name, n, text)
+			}
+			for _, s := range Run(t.Context(), f.in).Steps {
+				if len(s.Found) > maxFound+len("…") {
+					t.Errorf("%s: %s's found is %d bytes, want at most about %d", name, s.Step, len(s.Found), maxFound)
+				}
 			}
 		}
 	}

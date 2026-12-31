@@ -1,8 +1,11 @@
 // Package dpop is OAuth 2.0 Demonstrating Proof of Possession (RFC
-// 9449), with ES256 alone and the standard library: aries signs a short
-// proof for each request that presents its token, with a P-256 key it
+// 9449), with ES384 and ES256 and the standard library: aries signs a
+// short proof for each request that presents its token, with a key it
 // keeps, and ariesd checks the proof and that the token is bound to that
-// key's thumbprint (docs/design/transport.md §6.4). A token leaked
+// key's thumbprint (docs/design/transport.md §6.4). aries makes a P-384
+// key (ES384) for a server that lists ES384, and a P-256 key (ES256) for
+// an older one; ariesd accepts both, so that a sign-in made before keeps
+// working until ES256 is refused (docs/design/pqc.md §5.4). A token leaked
 // alone, into a log or through a proxy, is useless without the key. It
 // does not protect against theft of the user's data directory: the key
 // is kept beside the token, so a copy or a backup of the directory
@@ -80,8 +83,38 @@ func refuse(r Reason, format string, a ...any) *Error {
 	return &Error{Reason: r, msg: fmt.Sprintf(format, a...)}
 }
 
-// NewKey makes a P-256 key for proofs.
-func NewKey() (*ecdsa.PrivateKey, error) { return ecdsa.GenerateKey(elliptic.P256(), rand.Reader) }
+// Algs returns the algorithms a server accepts for proofs, the one it
+// prefers first: what it advertises. Each call returns a new slice, so
+// that no caller can change what another serves.
+func Algs() []string { return []string{jose.AlgES384, jose.AlgES256} }
+
+// curveOf is the curve of alg, an algorithm accepted; a function, not
+// a package variable, so that nothing is set up as a binary starts.
+func curveOf(alg string) (elliptic.Curve, bool) {
+	switch alg {
+	case jose.AlgES384:
+		return elliptic.P384(), true
+	case jose.AlgES256:
+		return elliptic.P256(), true
+	}
+	return nil, false
+}
+
+// NewKey makes a P-384 key for proofs (ES384).
+func NewKey() (*ecdsa.PrivateKey, error) { return ecdsa.GenerateKey(elliptic.P384(), rand.Reader) }
+
+// NewKeyFor makes a key for proofs to a server that accepts algs: P-384
+// where they list ES384, and otherwise P-256, for a server older than
+// ES384, which lists ES256 alone or nothing.
+func NewKeyFor(algs []string) (*ecdsa.PrivateKey, error) {
+	switch {
+	case slices.Contains(algs, jose.AlgES384):
+		return NewKey()
+	case len(algs) == 0 || slices.Contains(algs, jose.AlgES256):
+		return ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	}
+	return nil, fmt.Errorf("the server accepts DPoP proofs in %s, and aries signs them in ES384 or ES256", strings.Join(algs, ", "))
+}
 
 // MarshalKey is k in PKCS #8 PEM, as the key's file holds it.
 func MarshalKey(k *ecdsa.PrivateKey) ([]byte, error) {
@@ -92,7 +125,7 @@ func MarshalKey(k *ecdsa.PrivateKey) ([]byte, error) {
 	return pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: b}), nil
 }
 
-// ParseKey reads a P-256 key MarshalKey wrote.
+// ParseKey reads a P-384 or P-256 key MarshalKey wrote.
 func ParseKey(b []byte) (*ecdsa.PrivateKey, error) {
 	blk, _ := pem.Decode(b)
 	if blk == nil || blk.Type != "PRIVATE KEY" {
@@ -103,8 +136,8 @@ func ParseKey(b []byte) (*ecdsa.PrivateKey, error) {
 		return nil, fmt.Errorf("the DPoP key: %w", err)
 	}
 	ek, ok := k.(*ecdsa.PrivateKey)
-	if !ok || ek.Curve != elliptic.P256() {
-		return nil, errors.New("the DPoP key is not a P-256 key")
+	if !ok || (ek.Curve != elliptic.P384() && ek.Curve != elliptic.P256()) {
+		return nil, errors.New("the DPoP key is not a P-384 or P-256 key")
 	}
 	return ek, nil
 }
@@ -148,10 +181,11 @@ func Proof(key *ecdsa.PrivateKey, method, htu, token string, at time.Time) (stri
 }
 
 // Verified is a proof that passed Check: the thumbprint of the key that
-// signed it, which the caller compares with the token's, and its jti,
-// for Spend.
+// signed it, which the caller compares with the token's, its algorithm,
+// and its jti, for Spend.
 type Verified struct {
 	JKT string
+	Alg string
 	jti string
 }
 
@@ -173,12 +207,16 @@ func Check(proof, method string, htus []string, token string, now time.Time) (Ve
 		return Verified{}, refuse(ReasonMalformed, "%v", err)
 	}
 	h := j.Header
-	if h.Typ != typ || h.Alg != jose.AlgES256 || h.JWK == nil || h.JWK.Kty != "EC" {
-		return Verified{}, refuse(ReasonMalformed, "typ, alg or key not accepted: dpop+jwt, ES256 and a P-256 key")
+	curve, ok := curveOf(h.Alg)
+	if h.Typ != typ || !ok || h.JWK == nil || h.JWK.Kty != "EC" {
+		return Verified{}, refuse(ReasonMalformed, "typ, alg or key not accepted: dpop+jwt, and ES384 with a P-384 key or ES256 with a P-256 key")
 	}
 	pub, err := h.JWK.PublicKey()
 	if err != nil {
 		return Verified{}, refuse(ReasonMalformed, "its key: %v", err)
+	}
+	if ek, ok := pub.(*ecdsa.PublicKey); !ok || ek.Curve != curve {
+		return Verified{}, refuse(ReasonMalformed, "an %s proof whose key is of another curve", h.Alg)
 	}
 	if err := j.Verify(pub); err != nil {
 		return Verified{}, refuse(ReasonSignature, "%v", err)
@@ -204,7 +242,7 @@ func Check(proof, method string, htus []string, token string, now time.Time) (Ve
 		return Verified{}, refuse(ReasonTime, "made at %s, more than %s from the server's time %s; check this machine's clock",
 			iat.UTC().Format(time.RFC3339), Skew, now.UTC().Format(time.RFC3339))
 	}
-	return Verified{JKT: h.JWK.Thumbprint(), jti: c.JTI}, nil
+	return Verified{JKT: h.JWK.Thumbprint(), Alg: h.Alg, jti: c.JTI}, nil
 }
 
 // Verifier remembers each proof spent for Window, so that a proof is
@@ -243,16 +281,20 @@ func (v *Verifier) Len() int {
 
 // Verify is Check, for a token bound to the key whose thumbprint is
 // jkt, and Spend: a proof by another key is refused (ReasonKey) before
-// it is remembered, so that a token without its key fills nothing.
-func (v *Verifier) Verify(proof, method string, htus []string, token, jkt string, now time.Time) error {
+// it is remembered, so that a token without its key fills nothing. It
+// returns the proof it passed.
+func (v *Verifier) Verify(proof, method string, htus []string, token, jkt string, now time.Time) (Verified, error) {
 	p, err := Check(proof, method, htus, token, now)
 	if err != nil {
-		return err
+		return Verified{}, err
 	}
 	if p.JKT != jkt {
-		return refuse(ReasonKey, "signed by another key than the token is bound to")
+		return Verified{}, refuse(ReasonKey, "signed by another key than the token is bound to")
 	}
-	return v.Spend(p, now)
+	if err := v.Spend(p, now); err != nil {
+		return Verified{}, err
+	}
+	return p, nil
 }
 
 // Spend remembers p, which Check passed, for Window from now: a proof
