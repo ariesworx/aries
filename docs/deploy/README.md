@@ -63,8 +63,12 @@ for `linux/amd64` and `linux/arm64`.
   since the last backup. A standby Postgres, or a managed one, makes the
   database survive a machine; ariesd is still one server
   ([Standby and failover](../server.md#standby-and-failover)).
-- **Keys are identity.** There is no single sign-on: you manage key lines
-  like any other access list ([Principals](../server.md#principals)).
+- **Keys are identity, unless you turn on sign-in.** In these examples
+  you manage key lines like any other access list
+  ([Principals](../server.md#principals)). Over HTTPS, a server of many
+  projects can also sign people in at the company's identity provider
+  ([Sign-in](../server.md#sign-in)), as the [Google Cloud](gcp.md) guide
+  does.
 - **Pre-1.0.** Aries is not ready for production use yet; see the status
   in the [README](../../README.md).
 

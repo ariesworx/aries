@@ -384,7 +384,9 @@ which keys `aries` offers decides who you are.
   `~/.ssh` and a process's environ, and `Edit(//**/.ssh/**)`, which it
   also applies to Write, so Edit and Write stay out of `~/.ssh` even
   where the hook does not run, and Edit rules on popt's alias files
-  (`~/.popt`, `/etc/popt`, `/etc/popt.d`). The rules live in the guard's
+  (`~/.popt`, `/etc/popt`, `/etc/popt.d`, and macOS's copies under
+  `/private/etc`) and on gh's configuration directory (`~/.config/gh`,
+  and Windows's `GitHub CLI`). The rules live in the guard's
   policy, so Claude Code's hook and the Cursor adapter decide them
   the same way ([The guard](design/guard.md)).
 - **`aries whoami` says who you are**: the principal the server took the
@@ -418,7 +420,8 @@ this is what it exposes:
   dispatched run and `aries lock run`'s command need the identity for
   the `aries` they run). A prompt-injected agent can print it or send it
   wherever the network allows, and the key lasts until its end, where a
-  sign-in's token lasts a day and is bound to a key the agent never sees.
+  sign-in's token lasts a day by default and is bound to a key the agent
+  never sees.
 - **What `aries` does with it** is what it does with a key file: it is
   never printed, logged, put on a span or in a command's arguments;
   `whoami`, `prime` and `doctor` show its fingerprint alone, and a
@@ -844,7 +847,8 @@ What holds, and what bounds it:
   server sent, and `auth_time` within `fresh_auth`, with `prompt=login`
   sent, so that a browser with a session open does not renew a day with
   nobody there. Keys come from the configured URL, refetched at most once
-  a minute, or from a file with nothing fetched; nothing in the code names
+  a minute by default (`login: jwks_refetch`, 10 seconds at least), or
+  from a file with nothing fetched; nothing in the code names
   a provider's host, and Entra's authority has no default.
 - **aries's half of the sign-in** is OAuth's for a native app: PKCE S256,
   a state checked on the way back, the server's issuer checked as `iss`
@@ -863,7 +867,8 @@ What holds, and what bounds it:
   does not do: the key is kept beside the token, so whoever has the
   user's data directory, or a backup of it, has both, for the rest of
   the day; the keystore that would close that is 1.x.
-- **A day, then nothing** (decision 58): no refresh token, and nothing
+- **A day by default, then nothing** (decision 58): `login:
+  token_lifetime` sets it, up to a week; no refresh token, and nothing
   renews a sign-in. Its end, `aries logout`, `aries admin signin end`
   and removing its identity close its connections at once, each told
   why (decision 59). Disabling the principal ends its sign-ins too, so
@@ -929,7 +934,8 @@ What holds, and what bounds it:
 - **What a sign-in gets.** Scope `ci`: a member's ops and a ci gate's
   report from the session `ci`, never an admin op, a waive or a
   person's gate. It is DPoP-bound, lasts the rule's lifetime (an hour
-  by default, 6 hours at most), has no refresh token, and ends at
+  by default, and at most `workload: max_token_lifetime`: 6 hours by
+  default, a day at most), has no refresh token, and ends at
   `aries logout`; `grants_per_trust_rule` bounds a rule's live
   sign-ins.
 - **What bounds a compromised workflow.** A job the rule admits gets the
@@ -1104,8 +1110,9 @@ different processes.
   `.ssh`. So Unix permissions alone let any ariesd process rewrite
   all three.
 - **The systemd unit**, for the daemon only: a read-only file system
-  but for its socket directory and, on a server of many projects, the
-  account's `.ssh`; no access to `/home`; private `/tmp` and devices; no
+  but for its socket directory, the directory of the stand-ins' key,
+  the ACME directory with `tls: acme`, and, on a server of many
+  projects, the account's `.ssh`; no access to `/home`; private `/tmp` and devices; no
   new privileges. The bridge, `ariesd stdio`, is started by sshd, not
   by the unit, and has none of this.
 - **AppArmor profiles**, optional, for Ubuntu
@@ -1113,10 +1120,15 @@ different processes.
   The bridge may read the config file and connect to the daemon's
   socket, and nothing else: no network, no other file, no program. The
   daemon may also reach Postgres, read the database's client files and
-  write the keys file. Neither may write
+  write the keys file, and read its TLS, sign-in and event sink files
+  and write its ACME directory and the stand-ins' key. Neither may write
   the binary, the config file or `authorized_keys`. The operator's
   commands run under a third profile, which the operator asks for; it
-  alone may replace the binary and run `sudo`.
+  alone may replace the binary and run `sudo`. The bridge's profile is
+  installed only with SSH on: with SSH off, the default, the binary's
+  path carries `ariesd-default` in its place, which holds the
+  operator's rules, so the operator's commands are confined with or
+  without `aa-exec`.
 
 What the profiles do not change:
 
@@ -1233,7 +1245,8 @@ conversation, so it is built to take only counts from them
 
 - **Read locally.** `aries usage --hook` reads the transcript files on your
   machine. Nothing else reads them, and there is no other network call:
-  records go over the same SSH connection as every `aries` command.
+  records go over the same connection to the server as every `aries`
+  command.
 - **Only counts leave.** Each record is the harness name, its request
   id, the model, the request's time and the token counts. The server
   checks every field against a fixed pattern or range. Prompts, replies,
@@ -1279,8 +1292,9 @@ directory. The outbox and the record beside it were the first, and
   write is run through the check the server runs on memories
   ([Secrets](#secrets)); one that looks like a credential is refused and
   not queued, and the refusal names the kind, never the text. The server
-  runs that check on memories only, so the outbox refuses text in a
-  comment or a handoff that the server would have taken. The same limits
+  runs that check only on memories, messages, briefs, a check's evidence
+  and a workflow, so the outbox refuses text in a comment or a handoff
+  that the server would have taken. The same limits
   apply: it is a guard against mistakes.
 - **How long.** Until the server answers the write, or you drop it. A
   delivered write is deleted from the outbox at the end of that replay.
@@ -1416,11 +1430,11 @@ caps, their settings and what a refusal past each one says.
 - No password goes on a command line, and a config file that holds one
   must be mode 0600 ([Settings](server.md#settings)).
 - `.aries.yaml` holds no secrets, and is meant to be committed.
-- **A token for a metrics or traces backend** is read from ariesd's
-  environment only (`OTEL_EXPORTER_OTLP_HEADERS`, and the two for one
-  signal), from a unit's `EnvironmentFile` of mode 0600: no flag and no
-  config key takes it. ariesd never logs it: not at start, and not in
-  an export error of either signal, from which every header's value is
+- **A token for a metrics, traces or logs backend** is read from
+  ariesd's environment only (`OTEL_EXPORTER_OTLP_HEADERS`, and the three
+  for one signal), from a unit's `EnvironmentFile` of mode 0600: no flag
+  and no config key takes it. ariesd never logs it: not at start, and
+  not in an export error of any signal, from which every header's value is
   removed even when the backend's answer repeats it. Sending to a
   collector on the same machine needs no token at all
   ([Observability](server.md#observability)).
@@ -1429,10 +1443,12 @@ caps, their settings and what a refusal past each one says.
   logged or sent ([Traces](#traces)).
 - **Memories refuse secrets.** A memory that looks like it holds a
   credential is refused in every scope, `user` included, and by
-  `import-bd`: private keys, AWS access key ids, GitHub, GitLab, Slack and
-  Stripe tokens, Discord webhook URLs, Telegram bot tokens, JSON web tokens, bearer tokens, passwords in a URL
-  (`scheme://user:password@host`) or after `mysql -p`, `password=`,
-  `pwd=` or `secret:` assignments with a real-looking value (a quoted
+  `import-bd`: private keys, AWS access key ids, GitHub and GitLab tokens, Slack
+  tokens and webhook URLs, Stripe keys and webhook secrets, Discord webhook URLs, Telegram bot tokens, JSON web tokens, bearer tokens, passwords in a URL
+  (`scheme://user:password@host`) or after `mysql -p`, assignments to a
+  name such as `password`, `secret`, `token`, `api_key`, `private_key` or
+  `credentials` (or `pwd` and `pass` after a separator, as `SMTP_PASS`),
+  with `=` or `:` and a real-looking value (a quoted
   passphrase after `=` included), and long random tokens (32 or more
   characters mixing cases and digits, at high entropy). The refusal names
   the kind, never the text. The check (`internal/secretscan`) errs toward
