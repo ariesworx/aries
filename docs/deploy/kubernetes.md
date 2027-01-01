@@ -132,7 +132,8 @@ your own.
   ([Production ariesd image](ariesd-image.md)).
 - **HTTPS alone**, on port 8443 in the pod, behind a `ClusterIP` Service
   on 443 (`service.type: LoadBalancer` for one with an external
-  address). There is no SSH: a pod has no sshd.
+  address), or plain HTTP on 8080 to an Ingress that ends TLS
+  ([Behind a proxy](#behind-a-proxy)). There is no SSH: a pod has no sshd.
 - **Many projects.** The chart sets `control_schema`, so the server is
   one of [many projects](../server.md#serving-many-projects), and runs
   `ariesd control init` as a `pre-install` hook Job before the
@@ -153,6 +154,144 @@ your own.
   AppArmor: AppArmor is not enabled on the host`, and its ReplicaSet
   makes a new pod every second; there, set `appArmor.enabled: false`
   and the pod asks for no profile.
+
+## TLS
+
+Two modes, `tls.mode`:
+
+- **`files`, the default and the recommended one.** ariesd ends TLS
+  itself, with the pair in `tls.secretName`: TLS 1.3 with
+  `X25519MLKEM768`, and the key proof bound to the client's TLS session,
+  as on a machine. To reach it from outside the cluster, forward TLS
+  unopened: a `LoadBalancer` Service, a Gateway's `TLSRoute`, or an
+  Ingress controller's passthrough mode.
+- **`proxy`, behind an Ingress or a proxy that ends TLS**
+  ([Behind a proxy](#behind-a-proxy)). It works, with what
+  [server.md's Behind a proxy](../server.md#behind-a-proxy) says, and the
+  key proof is not bound to the client's TLS session: use passthrough
+  when you can.
+
+ACME is not offered: cert-manager does its job with a P-384 key.
+
+## Behind a proxy
+
+With `tls.mode: proxy`, ariesd serves plain HTTP on `tls.proxy.port`
+(8080) to the addresses in `tls.proxy.trusted`, and closes any other
+connection unanswered. An Ingress controller's pods get their addresses
+from the pod network, which changes as they restart, so `trusted` names
+the pod network's CIDR, and every pod in it could claim to be the proxy.
+What keeps them out is the chart's NetworkPolicy, which it renders in
+this mode and which admits only `networkPolicy.proxyFrom` to ariesd's
+port:
+
+```sh
+helm install aries deploy/helm/aries -n NS \
+  … the values of Install, less tls.secretName … \
+  --set tls.mode=proxy \
+  --set 'tls.proxy.trusted={10.244.0.0/16}' \
+  --set 'networkPolicy.proxyFrom[0].namespaceSelector.matchLabels.kubernetes\.io/metadata\.name=ingress-nginx' \
+  --set 'networkPolicy.proxyFrom[0].podSelector.matchLabels.app\.kubernetes\.io/name=ingress-nginx' \
+  --set 'networkPolicy.postgres.to[0].ipBlock.cidr=10.0.5.10/32' \
+  --set ingress.enabled=true --set ingress.className=nginx \
+  --set ingress.tlsSecretName=aries-tls
+```
+
+The policy, `RELEASE`, selects ariesd's pods alone:
+
+- **Ingress**: ariesd's port from `networkPolicy.proxyFrom`, and nothing
+  else. kubelet's exec probes need no network.
+- **Egress**: DNS (`networkPolicy.dns`, kube-dns's labels by default),
+  Postgres (`networkPolicy.postgres.to`, required, on its `port`), and
+  `networkPolicy.extraEgress`, each a NetworkPolicy egress rule, for what
+  else ariesd reaches: identity providers' discovery and keys, an OTLP
+  endpoint, the event sink. Nothing else leaves the pod.
+
+The install refuses proxy mode without `tls.proxy.trusted`,
+`networkPolicy.proxyFrom` or `networkPolicy.postgres.to`, naming each.
+A NetworkPolicy does nothing unless the cluster's network plugin
+enforces it. On a cluster whose plugin does not, `networkPolicy.enforced:
+false` installs proxy mode without the policy, and the install's notes
+warn that any pod in the CIDR can then claim to be the proxy; switch to
+passthrough there instead if you can. The same policy is available with
+`files` too, off by default: `networkPolicy.enabled: true`, with
+`networkPolicy.from` for who may reach port 8443 (empty: anyone).
+
+**The proxy's TLS is the one clients check.** Every `aries`, Sextant and
+aries-relay refuses a server that offers no hybrid key exchange, and
+behind a proxy the server they shake hands with is the proxy. So the
+controller must offer TLS 1.3 with `X25519MLKEM768`, which needs a TLS
+library that has it, such as OpenSSL 3.5 or later; ingress-nginx's
+controller ConfigMap sets them with `ssl-protocols: "TLSv1.3"` and
+`ssl-ecdh-curve: "X25519MLKEM768"`. ariesd builds no TLS in this mode,
+so the chart sets neither `https.tls.min_version` nor `key_exchange`,
+and refuses both in `config:`. Check the controller:
+
+```sh
+openssl s_client -connect aries.example.com:443 -tls1_3 -groups X25519MLKEM768 </dev/null | grep 'Negotiated TLS1.3 group'
+```
+
+**What the Ingress must also do** (server.md's list): pass the WebSocket
+upgrade on `/v1/connect` (ingress-nginx does by itself), keep an idle
+connection at least 60 seconds, and set the limits per client address
+that ariesd no longer can, since every connection it sees is the
+proxy's. With ingress-nginx, in `ingress.annotations`:
+
+```yaml
+nginx.ingress.kubernetes.io/proxy-read-timeout: "75"
+nginx.ingress.kubernetes.io/proxy-send-timeout: "75"
+nginx.ingress.kubernetes.io/limit-connections: "64"    # https_conns_per_addr
+nginx.ingress.kubernetes.io/limit-rps: "10"            # /v1/connect: 10 a second held,
+nginx.ingress.kubernetes.io/limit-burst-multiplier: "20"  # a burst of 200
+```
+
+ingress-nginx limits a whole Ingress alike; server.md's tighter limit on
+`/oauth/authorize` and `/oauth/token` (1 a second, a burst of 30) needs
+a second Ingress of your own for those two paths, with `limit-rps: "1"`
+and `limit-burst-multiplier: "30"`.
+
+## Telemetry and the Collector
+
+ariesd pushes metrics, traces and log records over OTLP from the
+`OTEL_*` variables in `env` ([Observability](../server.md#observability)),
+and its `/metrics` answers on the pod's loopback alone. For a cluster
+whose Prometheus scrapes, `collector.enabled: true` adds the
+OpenTelemetry Collector as a sidecar, off by default, pinned by digest:
+
+- It scrapes ariesd's `/metrics` at `127.0.0.1:9464`, in the pod's own
+  network namespace, so the listener stays on loopback, and serves the
+  figures, under the names the [alert rules](../../deploy/observability/alerts.yaml)
+  use, on the pod's port 9090 (`collector.prometheus`). ariesd then pushes
+  no metrics of its own (`OTEL_METRICS_EXPORTER=none`).
+- With `collector.otlp.endpoint`, an `https://` URL, it also pushes the
+  metrics, and ariesd's traces and log records, which it receives on
+  `127.0.0.1:4318`, to that backend, with a bearer token from
+  `collector.otlp.tokenSecret`, never in the values.
+- Its receivers and processors are
+  [deploy/observability's Collector](../../deploy/observability/collector.yaml)'s,
+  held to it by a test. It adds nothing to what ariesd exports, which
+  carries no text (ids, codes and numbers alone).
+- With a NetworkPolicy, port 9090 admits `collector.scrapers` (empty:
+  anyone), and a push needs an `extraEgress` rule to the endpoint.
+
+## Postgres
+
+ariesd holds the writer's lock on a connection of its own. A pod on a
+node that stops answering (a lost node, a cut network) cannot close it,
+and its replacement cannot start until Postgres ends it, which Postgres
+does only when TCP's keepalives find the peer gone. Linux's defaults
+take over two hours, so set Postgres's own, as the kind example's
+fixture does:
+
+```
+tcp_keepalives_idle = 60
+tcp_keepalives_interval = 10
+tcp_keepalives_count = 6
+```
+
+Postgres then ends a vanished client's connections within two minutes
+of its last packet. A managed service exposes these as its parameters.
+What was measured on kind is in the design's
+[As built](../design/kubernetes.md#14-slices).
 
 ## Before you install
 
@@ -369,7 +508,16 @@ other setting of `ariesd.yaml`:
 | `image.repository`, `image.digest` | The image, by digest alone | `ghcr.io/ariesworx/ariesd`, none (required) |
 | `host` | The name clients reach, which gives `public_urls`: `https://HOST`, with `:PORT` when `service.port` is not 443 | none (required) |
 | `publicUrls` | In place of `host`'s, for a server reached by several URLs | `[]` |
-| `tls.mode`, `tls.secretName` | `files`, from a `kubernetes.io/tls` Secret | `files`, none (required) |
+| `tls.mode`, `tls.secretName` | `files`, from a `kubernetes.io/tls` Secret, or `proxy` ([Behind a proxy](#behind-a-proxy)) | `files`, none (required with `files`) |
+| `tls.proxy.trusted`, `tls.proxy.port` | With `proxy`: the addresses or CIDRs the proxy connects from, and ariesd's plain HTTP port | none (required with `proxy`), 8080 |
+| `networkPolicy.enabled`, `networkPolicy.enforced` | The NetworkPolicy with `files`; with `proxy` it always renders, unless `enforced` is false, which the notes warn of | `false`, `true` |
+| `networkPolicy.proxyFrom`, `networkPolicy.from` | Who may reach ariesd's port: the proxy's peers with `proxy`, anyone in `from` with `files` (empty: anyone) | none (required with `proxy`), `[]` |
+| `networkPolicy.dns`, `networkPolicy.postgres.to`, `.port`, `networkPolicy.extraEgress` | Where ariesd may connect: DNS, Postgres, and each further egress rule | kube-dns, none (required when the policy renders), 5432, `[]` |
+| `ingress.enabled`, `.className`, `.annotations`, `.tlsSecretName` | An Ingress, with `proxy` alone, for `host`, serving the Secret named | `false` |
+| `collector.enabled`, `collector.image` | The Collector sidecar, by digest | `false`, deploy/docker's pin |
+| `collector.prometheus.enabled`, `.port`, `collector.scrapers` | The figures for a Prometheus that scrapes, on the pod's port, and who may scrape with a policy | `true`, 9090, `[]` |
+| `collector.otlp.endpoint`, `collector.otlp.tokenSecret` | An `https://` OTLP backend, and the Secret and key of its bearer token | none |
+| `collector.resources` | The sidecar's requests and limits | 20m and 64 MiB, at most 320 MiB |
 | `dsn.secretName`, `dsn.key` | The Secret and key that hold the DSN | none (required), `dsn` |
 | `principalsKey.secretName`, `principalsKey.key` | The stand-in key's Secret | none (required), `principals.key` |
 | `secretsWatch.interval`, `secretsWatch.resources` | How often the sidecar reads the Secrets again (1s to 1h; the install refuses anything else, which would leave the sidecar crash-looping), and its requests and limits, which the one-shot copy shares | 30s; 5m and 16 MiB, at most 64 MiB |
@@ -396,9 +544,10 @@ other setting of `ariesd.yaml`:
 
 `config:` may not set what the chart owns: `transports`, `socket`,
 `control_schema`, `dsn`, `admins`, `https.listen`, `https.public_urls`,
-`https.tls.mode`, `https.tls.files`, `telemetry.listen` and
-`telemetry.principals_key`. The install refuses them with the value to
-use. Everything else is passed as it is, such as `https.tls.min_version:
+`https.tls.mode`, `https.tls.files`, `https.tls.proxy`,
+`telemetry.listen` and `telemetry.principals_key`, nor, with `proxy`,
+`https.tls.min_version` or `key_exchange`. The install refuses them with
+the value to use. Everything else is passed as it is, such as `https.tls.min_version:
 "1.3"` or `limits:`, and ariesd refuses a setting it does not know, with
 a fix, at start.
 
@@ -439,7 +588,9 @@ What a probe's failure looks like:
 
 `.github/workflows/kubernetes.yml` runs the evaluator's path every
 night, and on a pull request that changes the chart or what it runs:
-`helm lint`, then `up.sh --yes` as [above](#evaluate-it-on-kind), so the
+`helm lint`, `deploy/helm/ci/template.sh`, which renders the chart in
+each mode and checks every refusal with `helm template` alone, then
+`up.sh --yes` as [above](#evaluate-it-on-kind), so the
 path a person takes is the tested one, with `aries` built from the
 checkout. Then `deploy/helm/ci/kind.sh` checks what `up.sh` does not:
 
@@ -457,18 +608,23 @@ checkout. Then `deploy/helm/ci/kind.sh` checks what `up.sh` does not:
   with a fix in the Job's log, and the Deployment is left unchanged.
 - A reinstall on the same database runs `control init` again, which adds
   nothing, and `aries` still signs in.
+- An upgrade to `tls.mode: proxy` behind an nginx of the test's own
+  (`deploy/helm/ci/proxy.yaml`, TLS 1.3 alone): `aries` signs in through
+  it, the proxy negotiates `X25519MLKEM768`, and the NetworkPolicy is
+  enforced both ways. A pod without the proxy's label cannot reach
+  ariesd's port, and the same pod with it can, which shows the first is
+  the policy's doing. A pod with ariesd's labels reaches Postgres and
+  neither the API server nor an address outside the cluster. kind's own
+  network plugin, kindnet, enforces NetworkPolicy.
+- The Collector: its port serves ariesd's `aries_` figures to a pod the
+  policy names as a scraper, and to no other.
 
 kind, helm and the node image are pinned by checksum and digest, and the
-job ends with `down.sh --yes`.
+job ends with `down.sh --yes`. Its `measure` job, run by hand or on a
+pull request labeled `kubernetes-measure`, takes the design's
+measurements on a cluster of three nodes (`deploy/helm/ci/measure.sh`).
 
 ## Not yet in the chart
 
-The rest of [slice 2](../design/kubernetes.md#14-slices):
-
-- `tls.mode: proxy` behind an Ingress, with the NetworkPolicy the chart
-  renders for it (D14).
-- The opt-in OpenTelemetry Collector sidecar, for a cluster that
-  scrapes (D2).
 - Postgres's client certificate as a file (its CA is
   `postgres.caSecretName`).
-- The measurements of the design's §2 and §6 on kind.

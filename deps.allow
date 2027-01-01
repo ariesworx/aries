@@ -13,11 +13,13 @@
 #
 #   path  scope  license  since  reason
 #
-# path     a module's path, or an Action's owner/repo (a subpath, such as
-#          actions/cache/restore, is the same repository at the same commit)
+# path     a module's path, an Action's owner/repo (a subpath, such as
+#          actions/cache/restore, is the same repository at the same
+#          commit), or a container image's repository
 # scope    which may link or run it: aries, ariesd, both (the binaries),
 #          relay (aries-relay alone), tools (the gate's tools and tests
-#          only) or actions (workflows)
+#          only), actions (workflows) or images (containers that deploy/
+#          and the workflows run)
 # license  the SPDX identifier of the license its files carry; several,
 #          separated by commas, when each covers some of its files. What
 #          aries, ariesd or aries-relay links is Apache-2.0, BSD-2-Clause, BSD-3-Clause,

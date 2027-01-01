@@ -182,7 +182,7 @@ The rows are grouped by the bounded contexts of [docs/design/domain-review.md](d
 
 | Path | Holds |
 |---|---|
-| `internal/depcheck` | Tests only, of the dependency policy (rule 4) against `deps.allow` at the root: `go.mod`'s and the tools module's direct modules both ways, each binary's linked modules on the systems the release builds against `testdata/links-aries.golden` and `links-ariesd.golden` (`-update`), and Sextant's, held to ariesd's scope, against `links-sextant.golden`, with no package of Sextant's in `aries`, and aries-relay's, held to ariesd's scope and the scope `relay`, which admits a module to the relay alone, against `links-aries-relay.golden`, with no package of the relay's in `aries` or `ariesd`, and each module's scope, every workflow's `uses:` (by owner/repo, pinned by commit with a version comment; `./` is exempt), and no `go run` or `go install` of `pkg@version` in a workflow or script; every workflow job has a `timeout-minutes`; and `TestCooldown`, which `.github/workflows/deps.yml` runs with `ARIES_DEPS_BASE` set to a pull request's base (it skips without it): a module version the branch takes was published 14 days before, 30 for a new major version, unless the pull request is labeled `security-fix` |
+| `internal/depcheck` | Tests only, of the dependency policy (rule 4) against `deps.allow` at the root: `go.mod`'s and the tools module's direct modules both ways, each binary's linked modules on the systems the release builds against `testdata/links-aries.golden` and `links-ariesd.golden` (`-update`), and Sextant's, held to ariesd's scope, against `links-sextant.golden`, with no package of Sextant's in `aries`, and aries-relay's, held to ariesd's scope and the scope `relay`, which admits a module to the relay alone, against `links-aries-relay.golden`, with no package of the relay's in `aries` or `ariesd`, and each module's scope, every workflow's `uses:` (by owner/repo, pinned by commit with a version comment; `./` is exempt), every container image `deploy/` and the workflows run (scope `images`, pinned by digest, one digest a repository, `images_test.go`), and no `go run` or `go install` of `pkg@version` in a workflow or script; every workflow job has a `timeout-minutes`; and `TestCooldown`, which `.github/workflows/deps.yml` runs with `ARIES_DEPS_BASE` set to a pull request's base (it skips without it): a module version the branch takes was published 14 days before, 30 for a new major version, unless the pull request is labeled `security-fix` |
 | `internal/tools/pin` | A module of its own, never built into anything, whose `go.mod` and `go.sum` pin the gate's Go tools: govulncheck, as a `tool` line. Not `internal/tools/go.mod`, which would take `releasekey` and `releaseindex` out of the main module. golangci-lint is not here: its Action installs it by version |
 | `internal/tools/releasekey`, `internal/tools/releaseindex` | The signing tool; and the tool that lays a release's files out as a static tree and writes its `index.json`, which signs nothing and needs no secret ([RELEASING.md](RELEASING.md#publishing-to-a-static-host)) |
 | `internal/tools/cla` | The contributor license agreement check that `cla.yml` runs from the base branch (decision 94): who must sign a pull request, its one comment, and signatures recorded on the `cla-signatures` branch, each with the version of the agreement it signs (only `CLA.md`'s, decision 102, passes), through GitHub's API with the workflow's token alone. Tested against a fake API in memory |
@@ -446,9 +446,11 @@ and what a test that passes there does not do.
    that package's interface from anywhere else.
 
    **Admitting a dependency.** Every module `go.mod` requires directly,
-   every tool the gate runs and every Action has a line in `deps.allow`:
-   its scope (`aries`, `ariesd`, `both`, `tools` or `actions`), license,
-   date and reason. A Go module is added only when the standard library
+   every tool the gate runs, every Action and every container image that
+   `deploy/` or a workflow runs has a line in `deps.allow`: its scope
+   (`aries`, `ariesd`, `both`, `tools`, `actions` or `images`), license,
+   date and reason. An image is pinned by digest, at one digest wherever
+   it is pinned. A Go module is added only when the standard library
    would not do (the pull request says what was tried); its line is in
    the same pull request; its license is Apache-2.0, BSD, ISC, MIT or
    MPL-2.0 if a binary links it; it comes through the default `GOPROXY`
