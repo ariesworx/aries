@@ -231,7 +231,9 @@ signedin || die "aries cannot reach the reinstalled server: $(tail -n 2 "$work/a
 cidr=$(kubectl get nodes -o jsonpath='{.items[0].spec.podCIDR}')
 [ -n "$cidr" ] || die "the node names no pod CIDR" "read kubectl get nodes -o yaml"
 proxied="--set tls.mode=proxy --set config.https=null --set service.type=ClusterIP --set service.nodePort=null"
-proxied="$proxied --set tls.proxy.trusted[0]=$cidr --set networkPolicy.proxyFrom[0].podSelector.matchLabels.aries-proxy=true"
+# A label's value is a string: --set would make true a boolean, which
+# the chart refuses.
+proxied="$proxied --set tls.proxy.trusted[0]=$cidr --set-string networkPolicy.proxyFrom[0].podSelector.matchLabels.aries-proxy=true"
 proxied="$proxied --set networkPolicy.postgres.to[0].podSelector.matchLabels.app=postgres-fixture"
 # shellcheck disable=SC2086 # $proxied is flags this script made
 upgrade --wait $proxied
@@ -295,7 +297,7 @@ say "proxy mode: aries through the proxy with X25519MLKEM768, the policy enforce
 # listener and serves the figures on the pod's port 9090, to the scrapers
 # the policy names alone.
 # shellcheck disable=SC2086 # as above
-upgrade --wait $proxied --set collector.enabled=true --set collector.scrapers[0].podSelector.matchLabels.aries-scraper=true
+upgrade --wait $proxied --set collector.enabled=true --set-string collector.scrapers[0].podSelector.matchLabels.aries-scraper=true
 ip=$(kubectl -n "$ns" get pod -l "app.kubernetes.io/name=aries,app.kubernetes.io/instance=$release" -o jsonpath='{.items[0].status.podIP}')
 # Forty tries, three seconds apart: the Collector scrapes every 15.
 get="exec 3<>/dev/tcp/$ip/9090 && printf 'GET /metrics HTTP/1.0\\r\\nHost: x\\r\\n\\r\\n' >&3 && cat <&3"

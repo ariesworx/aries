@@ -275,6 +275,12 @@ seccompProfile:
 {{- if not (has $m (list "files" "proxy")) -}}
 {{- fail (printf "tls.mode %q: want files, which ariesd ends TLS with, or proxy, behind an Ingress that ends it; ACME is not offered (docs/deploy/kubernetes.md, TLS)" $m) -}}
 {{- end -}}
+{{- $np := .Values.networkPolicy -}}
+{{- include "aries.checkPeers" (list "networkPolicy.proxyFrom" $np.proxyFrom) -}}
+{{- include "aries.checkPeers" (list "networkPolicy.from" $np.from) -}}
+{{- include "aries.checkPeers" (list "networkPolicy.dns" $np.dns) -}}
+{{- include "aries.checkPeers" (list "networkPolicy.postgres.to" $np.postgres.to) -}}
+{{- include "aries.checkPeers" (list "collector.scrapers" .Values.collector.scrapers) -}}
 {{- if and (eq $m "files") (not .Values.tls.secretName) -}}
 {{- fail "tls.secretName is required with tls.mode files: a Secret of type kubernetes.io/tls with tls.crt and tls.key" -}}
 {{- end -}}
@@ -378,4 +384,19 @@ seccompProfile:
 - name: OTEL_LOGS_EXPORTER
   value: otlp
 {{- end }}
+{{- end -}}
+
+{{/* Each NetworkPolicyPeer list's selector labels are strings, as the API server takes them: --set reads true or 1 as a boolean or a number, which the server refuses at apply with an error that names no value. (list NAME PEERS). */}}
+{{- define "aries.checkPeers" -}}
+{{- $name := index . 0 -}}
+{{- range $i, $peer := (index . 1) -}}
+{{- range $sel := list "podSelector" "namespaceSelector" -}}
+{{- $labels := dig $sel "matchLabels" dict $peer -}}
+{{- range $k, $v := $labels -}}
+{{- if not (kindIs "string" $v) -}}
+{{- fail (printf "%s[%d].%s.matchLabels.%s is %v, a %s, not a string, which a label's value must be: quote it in your values file, or give it with --set-string" $name $i $sel $k $v (kindOf $v)) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
 {{- end -}}

@@ -103,6 +103,14 @@ refused() {
 	keep="--set tls.mode=proxy --set service.type=ClusterIP --set service.nodePort=null"
 	refused proxy-min-version 'config.https.tls.min_version cannot apply with tls.mode proxy' $keep $trusted $from $pg
 	refused proxy-kex 'config.https.tls.key_exchange cannot apply' $keep $trusted $from $pg --set config.https.tls.min_version=null --set config.https.tls.key_exchange=hybrid
+	# A label's value that --set reads as a boolean or a number is refused
+	# with its fix, before the API server refuses the policy with none;
+	# given as a string, it renders quoted.
+	refused proxy-label-bool 'networkPolicy.proxyFrom\[0\].podSelector.matchLabels.aries-proxy is true, a bool, not a string' $proxy $trusted $pg --set networkPolicy.proxyFrom[0].podSelector.matchLabels.aries-proxy=true
+	refused scraper-label-int 'collector.scrapers\[0\].namespaceSelector.matchLabels.tier is 1, a int64' --set collector.enabled=true --set collector.scrapers[0].namespaceSelector.matchLabels.tier=1
+	if render proxy-label-string $proxy $trusted $pg --set-string networkPolicy.proxyFrom[0].podSelector.matchLabels.aries-proxy=true; then
+		has proxy-label-string 'aries-proxy: "true"'
+	fi
 	# D14's switch: proxy with no policy, for a cluster that enforces none.
 	if render proxy-unenforced $proxy $trusted --set networkPolicy.enforced=false; then
 		hasnt proxy-unenforced 'kind: NetworkPolicy'

@@ -146,7 +146,7 @@ jobs:
     # By hand, or on a pull request labeled kubernetes-measure: half an
     # hour of a cluster of its own, to record figures, not to gate.
     if: >-
-      (github.event_name == 'workflow_dispatch' && inputs.measure) ||
+      (github.event_name == 'workflow_dispatch' && (inputs.measure == true || inputs.measure == 'true')) ||
       (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'kubernetes-measure'))
     runs-on: ubuntu-24.04
     # A cluster, the image, an install, then two node cuts of up to ten
