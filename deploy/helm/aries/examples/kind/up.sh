@@ -116,9 +116,27 @@ fi
 
 # DIR holds what is not secret, and your key. A DIR with a state file is
 # an evaluation already up.
+# An existing DIR is taken only empty, or holding nothing but the key a
+# down.sh --keep left: up.sh never writes into, or down.sh removes, a
+# directory of yours.
 umask 077
 [ ! -e "$dir/state" ] || die "$dir holds an evaluation already ($dir/state)" "remove it with $here/down.sh --dir $dir, then run up.sh again"
-mkdir -p "$dir"
+if [ -e "$dir" ]; then
+	[ -d "$dir" ] || die "$dir is not a directory" "give --dir a new directory"
+	# Empty, it is yours and stays; holding only the key, it is what
+	# down.sh --keep left of one up.sh made.
+	dir_made=0
+	for f in "$dir"/* "$dir"/.[!.]* "$dir"/..?*; do
+		[ -e "$f" ] || continue
+		case ${f##*/} in
+		"$principal.key" | "$principal.key.pub") dir_made=1 ;;
+		*) die "$dir is not empty, and up.sh did not make it" "give --dir a new or empty directory; up.sh and down.sh write and remove files there" ;;
+		esac
+	done
+else
+	mkdir -p "$dir"
+	dir_made=1
+fi
 chmod 0700 "$dir"
 work=$(mktemp -d)
 pf=
@@ -133,16 +151,30 @@ trap 'exit 130' INT TERM
 if [ -n "$context" ]; then
 	kubectl config get-contexts -o name | grep -qx -- "$context" ||
 		die "no kubectl context $context" "name one of kubectl config get-contexts -o name"
-	if kubectl --context "$context" get namespace "$ns" >/dev/null 2>&1; then
-		confirm "context $context already has a namespace $ns: install Aries into it anyway?"
-	else
-		confirm "install Aries for evaluation into the cluster of context $context, namespace $ns?"
-	fi
 	kubectl() { command kubectl --context "$context" "$@"; }
 	helm() { command helm --kube-context "$context" "$@"; }
-	printf 'kind=context\ncontext=%s\n' "$context" >"$dir/state"
+	# Nothing of another's is overwritten, and so nothing of another's is
+	# what down.sh removes: a release of this name, or any object up.sh
+	# makes, is refused before anything is written.
+	if helm status "$release" -n "$ns" >/dev/null 2>&1; then
+		die "context $context has a release $release in namespace $ns already" "remove it (helm uninstall $release -n $ns --kube-context $context), or evaluate in a cluster of its own, without --context"
+	fi
+	if kubectl get namespace "$ns" >/dev/null 2>&1; then
+		taken=$(kubectl -n "$ns" get secret/aries-dsn secret/aries-tls secret/aries-stand-in secret/aries-postgres-ca \
+			secret/postgres-fixture secret/postgres-fixture-tls configmap/aries-authorized-keys configmap/postgres-fixture-init \
+			pvc/aries-dumps deployment/postgres-fixture service/postgres -o name --ignore-not-found 2>/dev/null) ||
+			die "cannot read namespace $ns in context $context" "check that your kubectl context may read it"
+		[ -z "$taken" ] || die "namespace $ns in context $context already holds what up.sh makes: $(printf '%s' "$taken" | tr '\n' ' ')" "remove them, or evaluate in a cluster of its own, without --context"
+		confirm "context $context already has a namespace $ns: add Aries's evaluation to it (down.sh then removes only what up.sh made)?"
+		ns_made=0
+	else
+		confirm "install Aries for evaluation into the cluster of context $context, namespace $ns?"
+		ns_made=1
+	fi
+	printf 'kind=context\ncontext=%s\nnamespace_made=%s\n' "$context" "$ns_made" >"$dir/state"
 else
-	if kind get clusters 2>/dev/null | grep -qx -- "$cluster"; then
+	clusters=$(kind get clusters) || die "kind get clusters failed" "read kind's error above: Docker must be running and reachable"
+	if printf '%s\n' "$clusters" | grep -qx -- "$cluster"; then
 		die "a kind cluster $cluster exists already, and up.sh did not make it for $dir" "delete it (kind delete cluster --name $cluster), or give up.sh --cluster another name"
 	fi
 	cat >"$work/kind.yaml" <<EOF
@@ -157,14 +189,26 @@ nodes:
         protocol: TCP
 EOF
 	say "making the kind cluster $cluster"
-	printf 'kind=kind\ncluster=%s\n' "$cluster" >"$dir/state"
+	printf 'kind=kind\ncluster=%s\nnamespace_made=1\n' "$cluster" >"$dir/state"
 	# The cluster's admin credential stays in the temporary directory: kind
 	# get kubeconfig gives it again when you want it.
 	kind create cluster --name "$cluster" --image "$kind_node" --config "$work/kind.yaml" --kubeconfig "$work/kubeconfig" --wait 180s
 	KUBECONFIG=$work/kubeconfig
 	export KUBECONFIG
 fi
-printf 'namespace=%s\nrelease=%s\n' "$ns" "$release" >>"$dir/state"
+printf 'namespace=%s\nrelease=%s\ndir_made=%s\n' "$ns" "$release" "$dir_made" >>"$dir/state"
+# What up.sh prints for you to run names the cluster's context always, so
+# that it never reaches whatever context is current. A kind cluster's is
+# kind-NAME, in your kubeconfig once you run kind export kubeconfig: up.sh
+# keeps no credential of the cluster's itself.
+if [ -n "$context" ]; then
+	uctx=$context
+	uprep=
+else
+	uctx=kind-$cluster
+	uprep="kind export kubeconfig --name $cluster   # once: adds the context $uctx to your kubeconfig"
+fi
+ukubectl="kubectl --context $uctx -n $ns"
 kubectl get namespace "$ns" >/dev/null 2>&1 || kubectl create namespace "$ns"
 
 # secret TYPE NAME KEY=FILE... applies a Secret from files, on stdin.
@@ -179,7 +223,9 @@ secret() {
 		[ -n "$b64" ] || die "${kv#*=} is empty" "check the step that makes it"
 		printf '  %s: %s\n' "${kv%%=*}" "$b64" >>"$manifest"
 	done
-	kubectl apply -f - <"$manifest" >/dev/null
+	# Server-side, so that the data is not copied into the object's
+	# last-applied-configuration annotation too.
+	kubectl apply --server-side -f - <"$manifest" >/dev/null
 	rm -f "$manifest"
 	say "made the Secret $name"
 }
@@ -226,8 +272,13 @@ secret kubernetes.io/tls aries-tls "tls.crt=$work/server.crt" "tls.key=$work/ser
 # 4. Your key, and the first admin.
 if [ -z "$key" ]; then
 	key=$dir/$principal.key
-	ssh-keygen -q -t ecdsa -b 384 -N '' -C "$principal" -f "$key"
-	say "made your key $key (P-384)"
+	if [ -e "$key" ]; then
+		say "using your key $key, which an earlier evaluation made"
+	else
+		ssh-keygen -q -t ecdsa -b 384 -N '' -C "$principal" -f "$key"
+		say "made your key $key (P-384)"
+	fi
+	printf 'key=%s.key\n' "$principal" >>"$dir/state"
 fi
 [ -r "$key" ] || die "cannot read the key $key" "give --key a private key file you can read"
 pub=$(ssh-keygen -y -f "$key") || die "cannot read the public half of $key" "give --key an unencrypted P-384 private key (ssh-keygen -t ecdsa -b 384)"
@@ -306,7 +357,7 @@ chmod 0644 "$dir/install.yaml"
 # 7. The chart, with control init as its pre-install hook (D13).
 say "installing the chart: control init runs first, then ariesd"
 helm install "$release" "$chart" -n "$ns" -f "$here/values.yaml" -f "$dir/install.yaml" --wait --timeout 10m ||
-	die "helm install did not finish" "read the control init Job's log (kubectl -n $ns logs job/$release-control-init --all-containers) and ariesd's (kubectl -n $ns logs deployment/$release -c ariesd)"
+	die "helm install did not finish" "read the control init Job's log ($ukubectl logs job/$release-control-init --all-containers) and ariesd's ($ukubectl logs deployment/$release -c ariesd)${uprep:+, after $uprep}; then $here/down.sh --dir $dir"
 kubectl -n "$ns" logs "job/$release-control-init" -c control-init | sed 's/^/control init: /'
 
 # aries, signed in: .aries.yaml names the server, its CA and your key,
@@ -350,12 +401,16 @@ done
 say "aries reaches the server and signs in as $principal"
 
 if [ -n "$context" ]; then
-	reach="kubectl --context $context -n $ns port-forward service/$release $port:443   # in a terminal of its own"
+	reach="$ukubectl port-forward service/$release $port:443   # in a terminal of its own"
 	where="the cluster of context $context, namespace $ns"
+	[ "$ns_made" = 1 ] || where="$where (which was there already: only what is named here is up.sh's)"
 else
 	reach="nothing to run: kind maps the server to 127.0.0.1:$port"
-	where="the kind cluster $cluster (kind get kubeconfig --name $cluster > FILE for kubectl)"
+	where="the kind cluster $cluster"
 fi
+# The upgrade waits as long as the dump may take (upgradeDump's deadline,
+# an hour) and a little more: helm gives its hooks --timeout, 5m by default.
+upgrade="helm upgrade $release $chart --kube-context $uctx -n $ns -f $here/values.yaml -f $dir/install.yaml --wait --timeout 65m"
 cat <<EOF
 
 Aries is up on Kubernetes, for evaluation, not production.
@@ -381,8 +436,12 @@ Use it:
   # For a project of yours, copy .aries.yaml and ca.crt to its top, then:
   $aries setup claude-code --write
 
+kubectl and helm, each naming the cluster's context:
+${uprep:+  $uprep
+}  $ukubectl get pods
+
 Upgrade it (a dump to aries-dumps first, if the new ariesd migrates):
-  helm upgrade $release $chart -n $ns -f $here/values.yaml -f $dir/install.yaml
+  $upgrade
 
 Remove it:
   $here/down.sh --dir $dir

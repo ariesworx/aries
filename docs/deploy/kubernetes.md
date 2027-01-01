@@ -65,8 +65,15 @@ What it does, in order:
 
 Outside the cluster it leaves only `DIR`, mode 0700: the CA's
 certificate, your key if it made it, `.aries.yaml`, `install.yaml` and
-its state. `DIR` is `~/.local/share/aries/kind-eval` unless `--dir`
-names another.
+its state. It keeps no credential of the cluster's. `DIR` is
+`~/.local/share/aries/kind-eval` unless `--dir` names another, which
+must be new or empty: it refuses a directory that holds anything but
+the key an earlier evaluation left.
+
+It changes nothing it did not make. It refuses a kind cluster of its
+name that exists already, and, with `--context`, a release `aries` in
+the namespace `aries` or any object of the names it makes there; a
+namespace `aries` that exists already is used only after asking.
 
 | Flag | What |
 |---|---|
@@ -86,19 +93,27 @@ aries ready
 aries create "Try aries" -t task
 ```
 
-Upgrade it, which takes a dump to `aries-dumps` first if the new ariesd
-migrates the database:
+Every `kubectl` and `helm` command it prints names the cluster's
+context, so none reaches whatever context is current. A kind cluster's
+context is `kind-aries-eval`, in your kubeconfig once you run
+`kind export kubeconfig --name aries-eval`. Upgrade it, which takes a
+dump to `aries-dumps` first if the new ariesd migrates the database:
 
 ```sh
-helm upgrade aries deploy/helm/aries -n aries \
-  -f deploy/helm/aries/examples/kind/values.yaml -f DIR/install.yaml
+kind export kubeconfig --name aries-eval    # once
+helm upgrade aries deploy/helm/aries --kube-context kind-aries-eval -n aries \
+  -f deploy/helm/aries/examples/kind/values.yaml -f DIR/install.yaml \
+  --wait --timeout 65m
 ```
 
-Remove it: `deploy/helm/aries/examples/kind/down.sh` deletes the kind
-cluster it made, or, with `--context`, the release and the namespace
-`aries` with everything in it, after asking, and then `DIR` unless
-given `--keep`. It reads what to remove from `DIR/state`, and removes
-nothing else.
+Remove it: `deploy/helm/aries/examples/kind/down.sh`, after asking,
+deletes the kind cluster it made. With `--context`, it uninstalls the
+release and deletes the namespace `aries` if up.sh made it, and
+otherwise each object up.sh made there by name, the hooks' Jobs and
+ConfigMap among them, leaving the namespace and the rest of it. Then it
+removes up.sh's files from `DIR` by name, and `DIR` if up.sh made it;
+`--keep` keeps the key up.sh made, for the next evaluation. It reads
+what to remove from `DIR/state`.
 
 The rest of this page installs the chart by hand, as on a cluster of
 your own.
@@ -273,6 +288,25 @@ after one ran, the way back is a dump, restored
 `ariesd upgrade` does on a machine, **no upgrade that migrates is
 installed without a fresh dump**.
 
+```sh
+helm upgrade aries deploy/helm/aries --kube-context CONTEXT -n NS \
+  -f values.yaml --set image.digest=sha256:… --wait --timeout 65m
+```
+
+helm waits for a hook only as long as `--timeout`, 5 minutes by
+default, and the dump may take up to `upgradeDump.activeDeadlineSeconds`
+(an hour), so give `--timeout` the deadline and a margin: 65m for the
+default. Name the context, so that the upgrade reaches the cluster you
+mean.
+
+**From a release of the chart's first part**, which had no hooks, an
+upgrade is refused until the values this part requires are set:
+`project.id` and `project.name` (the project the server already serves),
+`controlInit.authorizedKeys.configMapName` (read only by the install's
+hook, so any ConfigMap of the form, even one with the lines you already
+imported), and `upgradeDump.mode` with its claim or snapshot. The
+refusal names each.
+
 Before helm changes anything, a `pre-upgrade` hook Job,
 `RELEASE-upgrade-dump`, runs while the old pod still serves:
 
@@ -287,9 +321,11 @@ Before helm changes anything, a `pre-upgrade` hook Job,
    - Migrations to run, `upgradeDump.mode: pvc`: `pg_dump` of the whole
      database in custom format to the claim, as
      `aries-TIME-rREVISION.dump`, mode 0600, read back with
-     `pg_restore --list` before it is kept. Then only the newest
-     `upgradeDump.keep` dumps (5) stay. The DSN's password reaches
-     `pg_dump` in `PGPASSWORD`, never on its command line.
+     `pg_restore --list` and synced before it is kept. Then only the
+     newest `upgradeDump.keep` dumps (5) of that name stay; any other
+     file on the claim is left alone. The DSN's password reaches
+     `pg_dump` in `PGPASSWORD`, never on its command line, and a DSN
+     with a `password=` or `sslpassword=` parameter is refused.
    - Migrations to run, `upgradeDump.mode: snapshot`: no dump of its own,
      but `upgradeDump.snapshot.takenAt` must say when your managed
      service's snapshot was taken, RFC 3339, within the hour, as
@@ -309,6 +345,17 @@ The dump's `pg_dump` dumps a server of its major version or older; for
 a newer Postgres, set `upgradeDump.image` to that version's image, by
 digest. The Job's pod runs as uid 65532, as ariesd's does, so the claim
 must be writable by it, which `fsGroup` 65532 gives on most storage.
+
+**What `helm uninstall` leaves.** helm does not delete a hook's
+objects with the release: the Jobs `RELEASE-control-init` and
+`RELEASE-upgrade-dump`, and the ConfigMap `RELEASE-hooks`, which holds
+`ariesd.yaml` (no secret), stay until the next install or upgrade
+replaces them, or you delete them. So do the Secrets, the keys'
+ConfigMap and the dumps' claim, which are yours.
+
+```sh
+kubectl -n NS delete job/aries-control-init job/aries-upgrade-dump configmap/aries-hooks --ignore-not-found
+```
 
 ## Values
 

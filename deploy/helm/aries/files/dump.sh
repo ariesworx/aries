@@ -34,14 +34,40 @@ die() {
 	exit 1
 }
 
+# decode percent-decodes its standard input, byte by byte: as libpq
+# decodes a URL's parts, keywords included. LC_ALL=C, so that an awk of
+# a UTF-8 locale writes each byte as it is.
+decode() {
+	LC_ALL=C awk '
+		BEGIN { hex = "0123456789abcdef" }
+		{
+			out = ""
+			s = $0
+			while ((i = index(s, "%")) > 0) {
+				h = tolower(substr(s, i + 1, 2))
+				a = index(hex, substr(h, 1, 1)) - 1
+				b = index(hex, substr(h, 2, 1)) - 1
+				if (a < 0 || b < 0 || length(h) < 2) { out = out substr(s, 1, i); s = substr(s, i + 1); continue }
+				out = out substr(s, 1, i - 1) sprintf("%c", a * 16 + b)
+				s = substr(s, i + 3)
+			}
+			printf "%s", out s
+		}'
+}
+
+# The chart's own dumps, by the name it gives them: only these are
+# counted and removed, never another file on the claim.
+ours='aries-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]T[0-9][0-9][0-9][0-9][0-9][0-9]Z-r[0-9]*.dump'
+
 case $mode in
 pvc | snapshot) ;;
 *) die "upgradeDump.mode is not pvc or snapshot" "set upgradeDump.mode in the chart's values" ;;
 esac
 
 [ -s "$plan_file" ] || die "no plan at $plan_file: the plan step wrote none" "read the plan container's log in this Job (kubectl logs JOB -c plan)"
-# The document's own "plan", the last key of one line: a name inside it
-# that holds the same words is escaped, \"plan\", and does not match.
+# The document's own "plan", its last top-level key but for the fix that
+# follows a plan of newer: a name inside the document that holds the
+# same words is escaped, \"plan\", and does not match.
 plan=$(grep -o '"plan":"[a-z]*"' "$plan_file" | tail -n 1 | cut -d'"' -f4)
 case $plan in
 none)
@@ -60,6 +86,9 @@ if [ "$mode" = snapshot ]; then
 	taken=${ARIES_DUMP_TAKEN_AT:-}
 	fix="take a snapshot of the database now and set upgradeDump.snapshot.takenAt to its time (RFC 3339), then run helm upgrade again"
 	[ -n "$taken" ] || die "upgradeDump.snapshot.takenAt is not set" "$fix"
+	# RFC 3339 alone: date -d also takes "now" and "1 hour ago".
+	printf '%s' "$taken" | grep -Eqx '[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})' ||
+		die "upgradeDump.snapshot.takenAt is not an RFC 3339 time, such as 2027-01-01T12:00:00Z" "$fix"
 	at=$(date -u -d "$taken" +%s 2>/dev/null) || die "upgradeDump.snapshot.takenAt is not a time" "$fix"
 	now=$(date -u +%s)
 	age=$((now - at))
@@ -86,8 +115,19 @@ case $dsn in
 postgres://* | postgresql://*) ;;
 *) die "ARIESD_DSN is not a postgres:// URL" "give the DSN as a postgres:// URL, as docs/server.md's Managed services does" ;;
 esac
+# A password in a parameter would reach pg_dump's command line. libpq
+# decodes a parameter's name too, so each is decoded before it is read.
 case $dsn in
-*[?\&]password=*) die "ARIESD_DSN holds a password= parameter, which would reach pg_dump's command line" "put the password in the URL's user part (postgres://aries:PASSWORD@host/aries), percent-encoded" ;;
+*\?*)
+	set -f # the split below expands no glob a parameter holds
+	for kv in $(printf '%s' "${dsn#*\?}" | tr '&' ' '); do
+		k=$(printf '%s' "${kv%%=*}" | decode | tr '[:upper:]' '[:lower:]')
+		case $k in
+		password | sslpassword) die "ARIESD_DSN holds a $k= parameter, which would reach pg_dump's command line" "put the password in the URL's user part (postgres://aries:PASSWORD@host/aries), percent-encoded, and leave $k= out" ;;
+		esac
+	done
+	set +f
+	;;
 esac
 scheme=${dsn%%://*}
 rest=${dsn#*://}
@@ -102,21 +142,7 @@ case $authority in
 	case $userinfo in
 	*:*)
 		user=${userinfo%%:*}
-		PGPASSWORD=$(printf '%s' "${userinfo#*:}" | awk '
-			BEGIN { hex = "0123456789abcdef" }
-			{
-				out = ""
-				s = $0
-				while ((i = index(s, "%")) > 0) {
-					h = tolower(substr(s, i + 1, 2))
-					a = index(hex, substr(h, 1, 1)) - 1
-					b = index(hex, substr(h, 2, 1)) - 1
-					if (a < 0 || b < 0 || length(h) < 2) { out = out substr(s, 1, i); s = substr(s, i + 1); continue }
-					out = out substr(s, 1, i - 1) sprintf("%c", a * 16 + b)
-					s = substr(s, i + 3)
-				}
-				printf "%s", out s
-			}')
+		PGPASSWORD=$(printf '%s' "${userinfo#*:}" | decode)
 		export PGPASSWORD
 		uri=$scheme://$user@$host$path
 		;;
@@ -134,6 +160,7 @@ fi
 if ! pg_restore --list <"$part" >/dev/null; then
 	die "the dump cannot be read back by pg_restore --list, so the upgrade stops" "read pg_restore's error above and the claim's free space, then run helm upgrade again"
 fi
+sync "$part"
 mv "$part" "$dir/$name"
 trap - EXIT
 size=$(wc -c <"$dir/$name" | tr -d ' ')
@@ -141,10 +168,10 @@ echo "dump: wrote $dir/$name ($size bytes), read back by pg_restore --list"
 
 # Only once the new dump passed: parts of dumps that failed, and dumps
 # past the newest keep. The names sort by time.
-rm -f "$dir"/.aries-*.dump.part
-n=$(find "$dir" -maxdepth 1 -name 'aries-*.dump' | wc -l | tr -d ' ')
+find "$dir" -maxdepth 1 -name ".$ours.part" -type f | while IFS= read -r stale; do rm -f "$stale"; done
+n=$(find "$dir" -maxdepth 1 -name "$ours" -type f | wc -l | tr -d ' ')
 if [ "$n" -gt "$keep" ]; then
-	find "$dir" -maxdepth 1 -name 'aries-*.dump' | sort | head -n "$((n - keep))" | while IFS= read -r old; do
+	find "$dir" -maxdepth 1 -name "$ours" -type f | sort | head -n "$((n - keep))" | while IFS= read -r old; do
 		rm -f "$old"
 		echo "dump: removed $old, past the newest $keep"
 	done

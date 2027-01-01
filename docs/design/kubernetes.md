@@ -1019,11 +1019,13 @@ day:
   `none` unless `upgradeDump.always`; for `migrate`, `pg_dump
   --format=custom` of the whole database to the claim as
   `aries-TIME-rREVISION.dump`, 0600, read back with `pg_restore --list`
-  before it is renamed into place, then the newest `upgradeDump.keep`
-  (5) kept; or, with `mode: snapshot`, `snapshot.takenAt` within the
-  hour. The DSN's password is split from the URL and percent-decoded
-  into `PGPASSWORD`, as `pgRun` does, and a `password=` parameter is
-  refused, so none reaches `pg_dump`'s argv (rule 2). Each failure exits
+  and synced before it is renamed into place, then the newest
+  `upgradeDump.keep` (5) of the chart's own names kept, never another
+  file on the claim; or, with `mode: snapshot`, `snapshot.takenAt`, in
+  RFC 3339, within the hour. The DSN's password is split from the URL
+  and percent-decoded into `PGPASSWORD`, as `pgRun` does, and a
+  `password=` or `sslpassword=` parameter, its name decoded as libpq
+  decodes it, is refused, so none reaches `pg_dump`'s argv (rule 2). Each failure exits
   1 with a `dump: fix:` line (rule 11), the hook fails and helm changes
   nothing. `upgradeDump.mode` is required at install, not first at an
   upgrade, so that an operator decides before the first one. Nothing
@@ -1050,7 +1052,22 @@ day:
   server.md's step 2, held to it by a test. `up.sh` ends with `aries
   ready`, from `aries` on `PATH` or one it builds from the checkout, both
   offering `X25519MLKEM768`. It needs `kubectl` on the host, as §11
-  says, and names the default admin `admin`.
+  says, and names the default admin `admin`. Review found three ways it
+  could reach what was not its own, each now closed: a `--dir` of the
+  person's (it takes only a new or empty one, or one holding only the
+  key a `down.sh --keep` left, and `down.sh` removes its files by name);
+  a namespace, release or object of the person's under `--context` (a
+  release or an object of the names it makes is refused before anything
+  is written, and `down.sh` deletes the namespace only when `up.sh` made
+  it, else each object by name, the hooks' leftovers among them); and
+  the printed `helm upgrade`, which named no context. Every command it
+  prints names one, `kind-NAME` for its kind cluster after `kind export
+  kubeconfig`, which is the person's step: keeping the cluster's
+  kubeconfig in `DIR` would leave a credential outside the cluster,
+  which the issue rules out. The upgrade it prints waits `--timeout
+  65m`, past the dump Job's deadline of an hour, since helm gives hooks
+  only `--timeout`. An upgrade from part 1's release is refused until
+  the new required values are set, which the guide says.
 - **CI**: `kubernetes.yml` lints the chart, runs `up.sh --yes` with
   `aries` built by the pinned `setup-go`, then `deploy/helm/ci/kind.sh`,
   which now holds only what `up.sh` does not check: the probes, the hook

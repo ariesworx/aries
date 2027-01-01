@@ -1,14 +1,15 @@
 #!/bin/sh
 # Removes what up.sh made for an evaluation (docs/deploy/kubernetes.md,
-# Evaluate it on kind): the kind cluster it made, or, in a cluster named
-# with --context, the release, its namespace and everything in it; then
-# DIR, unless --keep.
+# Evaluate it on kind), and nothing else: the kind cluster it made; or,
+# in a cluster named with --context, the release, its hook Jobs, and each
+# object up.sh made, or the namespace with everything in it when up.sh
+# made the namespace; then up.sh's files in DIR, and DIR if up.sh made it.
 #
 #   down.sh [--yes] [--dir DIR] [--keep]
 #
-# It reads what to remove from DIR/state, which up.sh wrote, and removes
-# nothing else: a kind cluster up.sh did not make, or a namespace in a
-# cluster it was not told of, is never touched.
+# --keep keeps the key up.sh made in DIR, so that a later up.sh with the
+# same --dir signs in with it again. What to remove is read from
+# DIR/state, which up.sh wrote; its lines are read as data, never run.
 set -eu
 
 yes=
@@ -50,19 +51,22 @@ confirm() {
 
 state=$dir/state
 [ -r "$state" ] || die "no evaluation in $dir: it has no state file" "give --dir the directory up.sh named"
-# state's own lines, key=value; nothing in it is run.
 get() { sed -n "s/^$1=//p" "$state" | head -n 1; }
 kind=$(get kind)
 ns=$(get namespace)
 release=$(get release)
+ns_made=$(get namespace_made)
+dir_made=$(get dir_made)
+key=$(get key)
 
 case $kind in
 kind)
 	cluster=$(get cluster)
 	[ -n "$cluster" ] || die "$state names no cluster" "delete the cluster yourself with kind delete cluster --name NAME"
 	command -v kind >/dev/null 2>&1 || die "kind is not on PATH" "install kind, or run kind delete cluster --name $cluster where it is"
-	confirm "delete the kind cluster $cluster, and Aries's evaluation in it?"
-	if kind get clusters 2>/dev/null | grep -qx -- "$cluster"; then
+	confirm "delete the kind cluster $cluster, which up.sh made, with everything in it?"
+	clusters=$(kind get clusters) || die "kind get clusters failed" "read kind's error above: Docker must be running"
+	if printf '%s\n' "$clusters" | grep -qx -- "$cluster"; then
 		kind delete cluster --name "$cluster"
 		say "deleted the kind cluster $cluster"
 	else
@@ -72,24 +76,50 @@ kind)
 context)
 	context=$(get context)
 	if [ -z "$context" ] || [ -z "$ns" ] || [ -z "$release" ]; then
-		die "$state is incomplete" "remove the release and namespace yourself"
+		die "$state is incomplete" "remove the release and what up.sh made yourself"
 	fi
 	command -v kubectl >/dev/null 2>&1 || die "kubectl is not on PATH" "install kubectl"
-	confirm "in context $context, uninstall the release $release and delete the namespace $ns with everything in it?"
+	k() { kubectl --context "$context" -n "$ns" "$@"; }
+	if [ "$ns_made" = 1 ]; then
+		confirm "in context $context, uninstall the release $release and delete the namespace $ns, which up.sh made, with everything in it?"
+	else
+		confirm "in context $context, uninstall the release $release and delete what up.sh made in namespace $ns, which was there before it?"
+	fi
 	if command -v helm >/dev/null 2>&1; then
 		helm --kube-context "$context" -n "$ns" uninstall "$release" --wait 2>/dev/null || true
 	fi
-	kubectl --context "$context" delete namespace "$ns" --ignore-not-found --wait=true
-	say "deleted the namespace $ns in context $context"
+	if [ "$ns_made" = 1 ]; then
+		kubectl --context "$context" delete namespace "$ns" --ignore-not-found --wait=true
+		say "deleted the namespace $ns in context $context"
+	else
+		# helm uninstall leaves its hooks' objects, and up.sh's own were never
+		# the release's: each by name.
+		k delete --ignore-not-found --wait=true \
+			"job/$release-control-init" "job/$release-upgrade-dump" "configmap/$release-hooks" \
+			deployment/postgres-fixture service/postgres configmap/postgres-fixture-init \
+			secret/aries-dsn secret/aries-tls secret/aries-stand-in secret/aries-postgres-ca \
+			secret/postgres-fixture secret/postgres-fixture-tls configmap/aries-authorized-keys pvc/aries-dumps
+		say "deleted what up.sh made in namespace $ns in context $context, and left the namespace"
+	fi
 	;;
 *) die "$state names no cluster up.sh made" "remove it yourself" ;;
 esac
 
-if [ -n "$keep" ]; then
-	rm -f "$state"
-	say "kept $dir, less its state"
-else
-	confirm "remove $dir, with the key up.sh made there if it made one?"
-	rm -rf "$dir"
+# up.sh's files, each by name, and DIR if up.sh made it and it is empty.
+for f in ca.crt .aries.yaml install.yaml bin/aries; do
+	rm -f "$dir/$f"
+done
+rmdir "$dir/bin" 2>/dev/null || true
+if [ -n "$key" ]; then
+	if [ -n "$keep" ]; then
+		say "kept your key $dir/$key"
+	else
+		rm -f "$dir/$key" "$dir/$key.pub"
+	fi
+fi
+rm -f "$state"
+if [ "$dir_made" = 1 ] && rmdir "$dir" 2>/dev/null; then
 	say "removed $dir"
+else
+	say "removed up.sh's files from $dir"
 fi

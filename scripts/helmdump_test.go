@@ -209,6 +209,34 @@ func TestDumpKeep(t *testing.T) {
 	}
 }
 
+// TestDumpKeepOnlyItsOwn: a file on the claim that is named like a dump
+// but not by the chart, which sorts after its names, is neither counted
+// nor removed, so the dump just taken stays even with keep 1.
+func TestDumpKeepOnlyItsOwn(t *testing.T) {
+	t.Parallel()
+	r := newDumpRun(t, "migrate")
+	foreign := []string{"aries-before-v0.12.dump", "aries-manual.dump"}
+	for _, n := range append(foreign, "aries-20260101T000000Z-r1.dump") {
+		if err := os.WriteFile(filepath.Join(r.dir, n), []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out, ok, _ := r.run(t, map[string]string{"ARIES_DUMP_KEEP": "1"})
+	if !ok {
+		t.Fatalf("failed:\n%s", out)
+	}
+	d := r.dumps(t)
+	var ours []string
+	for _, n := range d {
+		if strings.HasSuffix(n, "-r7.dump") {
+			ours = append(ours, n)
+		}
+	}
+	if len(ours) != 1 || !slices.Contains(d, foreign[0]) || !slices.Contains(d, foreign[1]) || slices.Contains(d, "aries-20260101T000000Z-r1.dump") || len(d) != 3 {
+		t.Errorf("left %v, want the dump just taken and the two files not the chart's", d)
+	}
+}
+
 // TestDumpRefusals: every way the dump can fail stops the Job, exit 1,
 // with a fix, and leaves the dumps there as they were (AGENTS.md, rule
 // 11).
@@ -227,6 +255,9 @@ func TestDumpRefusals(t *testing.T) {
 		{"no DSN", "migrate", map[string]string{"ARIESD_DSN": ""}, "ARIESD_DSN"},
 		{"not a URL", "migrate", map[string]string{"ARIESD_DSN": "host=db user=aries password=p@ss"}, "postgres://"},
 		{"password in the query", "migrate", map[string]string{"ARIESD_DSN": "postgres://aries@db/aries?password=p%40ss"}, "password="},
+		{"password, its name encoded", "migrate", map[string]string{"ARIESD_DSN": "postgres://aries@db/aries?sslmode=verify-full&pass%77ord=p%40ss"}, "password="},
+		{"password, its name in capitals encoded", "migrate", map[string]string{"ARIESD_DSN": "postgres://aries@db/aries?%70assword=p%40ss"}, "password="},
+		{"sslpassword", "migrate", map[string]string{"ARIESD_DSN": "postgres://aries@db/aries?sslpassword=p%40ss"}, "password="},
 		{"no directory", "migrate", map[string]string{"ARIES_DUMP_DIR": "/nonexistent/dumps"}, "claim"},
 		{"keep not a number", "migrate", map[string]string{"ARIES_DUMP_KEEP": "all"}, "keep"},
 		{"keep zero", "migrate", map[string]string{"ARIES_DUMP_KEEP": "0"}, "keep"},
@@ -265,6 +296,10 @@ func TestDumpSnapshot(t *testing.T) {
 		{"future", "migrate", now.Add(2 * time.Hour).Format(time.RFC3339), false},
 		{"unset", "migrate", "", false},
 		{"not a time", "migrate", "yesterday-ish", false},
+		{"now, which date takes", "migrate", "now", false},
+		{"relative, which date takes", "migrate", "10 minutes ago", false},
+		{"no zone", "migrate", now.Add(-10 * time.Minute).Format("2006-01-02T15:04:05"), false},
+		{"fresh, with an offset", "migrate", now.Add(-10 * time.Minute).In(time.FixedZone("", -5*3600)).Format(time.RFC3339), true},
 		{"no migration", "none", "", true},
 	}
 	for _, tt := range tests {

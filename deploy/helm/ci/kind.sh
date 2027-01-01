@@ -83,14 +83,27 @@ copied() {
 }
 n0=$(copied)
 umask 077
+# tlssecret CRT KEY puts a pair in aries-tls, each file's base64 on stdin,
+# server-side, so that the key is not copied into an annotation.
+tlssecret() {
+	{
+		printf 'apiVersion: v1\nkind: Secret\nmetadata:\n  name: aries-tls\n  namespace: %s\ntype: kubernetes.io/tls\ndata:\n' "$ns"
+		printf '  tls.crt: %s\n' "$(base64 <"$1" | tr -d '\n')"
+		printf '  tls.key: %s\n' "$(base64 <"$2" | tr -d '\n')"
+	} | kubectl apply --server-side --force-conflicts -f - >/dev/null
+}
+# up.sh's pair, signed by the CA that DIR/ca.crt is and whose key is gone,
+# kept to be put back once the renewal is checked: aries checks the
+# server against that CA, after the reinstall below as before it.
+kubectl -n "$ns" get secret aries-tls -o jsonpath='{.data.tls\.crt}' | base64 -d >"$work/orig.crt"
+kubectl -n "$ns" get secret aries-tls -o jsonpath='{.data.tls\.key}' | base64 -d >"$work/orig.key"
+if [ ! -s "$work/orig.crt" ] || [ ! -s "$work/orig.key" ]; then
+	die "cannot read up.sh's certificate from aries-tls" "read kubectl -n $ns get secret aries-tls"
+fi
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-384 -nodes -days 2 \
 	-subj /CN=localhost -addext subjectAltName=DNS:localhost \
 	-keyout "$work/tls.key" -out "$work/tls.crt" 2>/dev/null
-{
-	printf 'apiVersion: v1\nkind: Secret\nmetadata:\n  name: aries-tls\n  namespace: %s\ntype: kubernetes.io/tls\ndata:\n' "$ns"
-	printf '  tls.crt: %s\n' "$(base64 -w0 "$work/tls.crt")"
-	printf '  tls.key: %s\n' "$(base64 -w0 "$work/tls.key")"
-} | kubectl apply -f - >/dev/null
+tlssecret "$work/tls.crt" "$work/tls.key"
 renewed=
 i=0
 while [ "$i" -lt 60 ]; do
@@ -129,6 +142,19 @@ if kubectl -n "$ns" logs "$p" -c ariesd | grep -q 'tls.cert_reload_failed'; then
 fi
 restarts=$(kubectl -n "$ns" get pod "$p" -o jsonpath='{.status.containerStatuses[?(@.name=="ariesd")].restartCount}')
 [ "$restarts" = 0 ] || die "ariesd restarted $restarts times during the renewal" "read its log"
+# up.sh's pair back, and served again before going on.
+tlssecret "$work/orig.crt" "$work/orig.key"
+want=$(openssl x509 -in "$work/orig.crt" -noout -fingerprint -sha256)
+i=0
+while :; do
+	got=$(docker run --rm --network host --entrypoint openssl "$tls_client" \
+		s_client -connect "127.0.0.1:$port" -servername localhost -tls1_3 </dev/null 2>/dev/null |
+		openssl x509 -noout -fingerprint -sha256 2>/dev/null || true)
+	[ "$got" = "$want" ] && break
+	i=$((i + 1))
+	[ "$i" -lt 90 ] || die "ariesd did not serve up.sh's certificate again within 3 minutes" "read kubectl logs $p -c secrets-watch"
+	sleep 2
+done
 
 # 4. An upgrade that migrates nothing takes no dump; with always, one
 # is taken to the claim and read back.
