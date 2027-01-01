@@ -74,7 +74,9 @@ case $keep in
 '' | *[!0-9]*) die "upgradeDump.keep is not a number" "set upgradeDump.keep to how many dumps to keep, 1 or more" ;;
 esac
 [ "$keep" -ge 1 ] || die "upgradeDump.keep is 0, which would delete the dump just taken" "set upgradeDump.keep to 1 or more"
-[ -d "$dir" ] && [ -w "$dir" ] || die "the dump's directory $dir is missing or not writable" "check upgradeDump.pvc.claimName names a claim this namespace has, bound and writable by uid 65532"
+if [ ! -d "$dir" ] || [ ! -w "$dir" ]; then
+	die "the dump's directory $dir is missing or not writable" "check upgradeDump.pvc.claimName names a claim this namespace has, bound and writable by uid 65532"
+fi
 
 # The DSN, split as ariesd's own dump splits it: the password to
 # PGPASSWORD, percent-decoded, and the URL without it to pg_dump.

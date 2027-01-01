@@ -71,7 +71,9 @@ kind)
 	;;
 context)
 	context=$(get context)
-	[ -n "$context" ] && [ -n "$ns" ] && [ -n "$release" ] || die "$state is incomplete" "remove the release and namespace yourself"
+	if [ -z "$context" ] || [ -z "$ns" ] || [ -z "$release" ]; then
+		die "$state is incomplete" "remove the release and namespace yourself"
+	fi
 	command -v kubectl >/dev/null 2>&1 || die "kubectl is not on PATH" "install kubectl"
 	confirm "in context $context, uninstall the release $release and delete the namespace $ns with everything in it?"
 	if command -v helm >/dev/null 2>&1; then
