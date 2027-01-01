@@ -381,15 +381,17 @@ type HTTPSSettings struct {
 // offers no post-quantum hybrid and implies TLS 1.3, or pqtls.Any, the
 // opt-out that warns, until a release by pqtls.Removal removes it
 // (docs/design/pqc.md §5.3); it cannot be set behind a proxy.
-// Profile is crypto: profile:, copied here when the file is read.
+// Profile is crypto: profile:, and LegacySigning crypto:
+// legacy_signing: allow, copied here when the file is read.
 type TLSSettings struct {
-	Mode        string        `yaml:"mode"`
-	MinVersion  string        `yaml:"min_version"`
-	KeyExchange string        `yaml:"key_exchange"`
-	Profile     string        `yaml:"-"`
-	ACME        ACMESettings  `yaml:"acme"`
-	Files       TLSFiles      `yaml:"files"`
-	Proxy       ProxySettings `yaml:"proxy"`
+	Mode          string        `yaml:"mode"`
+	MinVersion    string        `yaml:"min_version"`
+	KeyExchange   string        `yaml:"key_exchange"`
+	Profile       string        `yaml:"-"`
+	LegacySigning bool          `yaml:"-"`
+	ACME          ACMESettings  `yaml:"acme"`
+	Files         TLSFiles      `yaml:"files"`
+	Proxy         ProxySettings `yaml:"proxy"`
 }
 
 // ACMESettings are https: tls: acme:, for golang.org/x/crypto's
@@ -496,6 +498,7 @@ func (s *Settings) resolveTransports() error {
 	}
 	tl := &h.TLS
 	tl.Profile = s.Crypto.Profile
+	tl.LegacySigning = s.Crypto.AllowLegacySigning()
 	kex, err := pqtls.Parse(tl.KeyExchange, tl.Profile)
 	if err != nil {
 		return fmt.Errorf("https: tls: %w", err)

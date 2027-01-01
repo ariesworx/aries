@@ -4235,6 +4235,7 @@ time=2026-10-12T09:30:00.123Z level=INFO msg=request project=0190a8a0-0000-7000-
 | `tls.key_exchange_any` | warn | At start: the listener's `key_exchange` is `any`, so a client that offers no post-quantum hybrid gets a classical key exchange ([Key exchange](#key-exchange)) |
 | `tls.peer_classical` | warn | A peer of the server's TLS clients (`setting`: `login`'s providers or the `events` sink) negotiated a classical `group`, which `key_exchange: hybrid` would refuse; once for each group |
 | `crypto.profile_ssh` | warn | At start: `crypto.profile` is `cnsa2` and SSH is on, whose key exchange cannot be ML-KEM-1024 |
+| `tls.cert_legacy_key` | warn | At start, in mode `files`: the certificate's key is P-256 or Ed25519 (`alg`), unless `crypto.legacy_signing` is `allow`; it is served, and should be replaced with a P-384 or ML-DSA one ([Moving off ACME](#moving-off-acme)) |
 | `crypto.legacy_signing_allowed` | warn | At start: `crypto.legacy_signing` is `allow`, which keeps Ed25519 and P-256 signatures until a release by 31 March 2027 removes it |
 | `crypto.profile_proxy` | warn | At start: `crypto.profile` is `cnsa2` and the listener is in mode `proxy`, whose TLS is the proxy's to set |
 | `clock.behind` | error | The clock is behind the latest event of the database named, at start and every ten minutes while it lasts, with the fix ([The server's clock](#the-servers-clock)) |

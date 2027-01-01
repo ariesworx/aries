@@ -106,6 +106,10 @@ const (
 	HTTPSRefused        Event = "https.refused"
 	TLSCertReloaded     Event = "tls.cert_reloaded"
 	TLSCertReloadFailed Event = "tls.cert_reload_failed"
+	// TLSCertLegacyKey: the certificate of mode files has a P-256 or
+	// Ed25519 key, warned at start unless crypto: legacy_signing: allow
+	// is set (docs/design/pqc.md §5.4).
+	TLSCertLegacyKey Event = "tls.cert_legacy_key"
 
 	// Key exchange (docs/design/pqc.md §5.3): the listener's
 	// key_exchange is any, which serves a client that offers no
@@ -216,7 +220,7 @@ var events = []Event{
 	StoreSchemaTooNew, StoreUnsafeAccount, StoreLogRewritten, ControlReload, ControlIndexStale,
 	ClaimExpired, ClaimReleased, LockExpired, LockReleased, GateAdded, GatePassed, GateFailed, GateWaived, GateRearmed, ReaperFailed, ReaperPruneFailed, ReaperPruned, SweepFailed,
 	KeysFileWritten, KeysFileWriteFailed, KeysFileHeldBack, KeysFileLeftOut, KeysFileRemoved, AuthorizedKeysKeyType, KeyExpired,
-	HTTPSListening, HTTPSStopped, HTTPSRefused, TLSCertReloaded, TLSCertReloadFailed,
+	HTTPSListening, HTTPSStopped, HTTPSRefused, TLSCertReloaded, TLSCertReloadFailed, TLSCertLegacyKey,
 	TLSKeyExchangeAny, TLSPeerClassical, CryptoProfileSSH, CryptoProfileProxy, CryptoLegacySigning,
 	SignInGranted, SignInRefused, SignInEnded, SignInProviderFailed, SignInProviderReloaded, SignInProviderReloadFailed, SignInAnnounceFailed, SignInLegacyAlg,
 	ClockBehind, ClockCaughtUp, ClockStepped, ClockStepSettled, ClockSettleFailed,

@@ -111,6 +111,7 @@ event telemetry.on
 event telemetry.scrape_failed
 event telemetry.sdk_error
 event telemetry.stop_failed
+event tls.cert_legacy_key
 event tls.cert_reload_failed
 event tls.cert_reloaded
 event tls.key_exchange_any

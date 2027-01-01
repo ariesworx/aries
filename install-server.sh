@@ -387,6 +387,12 @@ else
 		fi
 		grep -q 'PRIVATE KEY' "$key_opt" ||
 			usage_die "--key $key_opt is not a private key in PEM" "name the certificate's key"
+		# A P-256 or Ed25519 certificate is served, and warned of: the
+		# operator's CA chose it (docs/design/pqc.md §5.4).
+		if [ "$legacy" = 0 ] && have openssl &&
+			openssl x509 -in "$cert_opt" -noout -text 2>/dev/null | grep -Eq 'ASN1 OID: prime256v1|NIST CURVE: P-256|Public Key Algorithm: ED25519'; then
+			printf 'install-server.sh: warning: --cert %s has a P-256 or Ed25519 key, which NIST disallows signing with after 2027; ariesd serves it and warns at start: replace it with a certificate whose key is P-384 or ML-DSA (docs/server.md, Moving off ACME)\n' "$cert_opt" >&2
+		fi
 		;;
 	acme)
 		if [ -n "$acme_email" ]; then
