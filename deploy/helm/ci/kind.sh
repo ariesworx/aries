@@ -263,10 +263,18 @@ probe() {
 		# Gone before the next step: a probe with ariesd's labels is also
 		# what the Service and pod() select.
 		Succeeded) kubectl -n "$ns" delete pod "$1" --wait=true >/dev/null; return 0 ;;
-		Failed) kubectl -n "$ns" delete pod "$1" --wait=true >/dev/null; return 1 ;;
+		Failed)
+			# What it saw, for the failure that follows.
+			kubectl -n "$ns" logs "$1" 2>&1 | tail -n 20 | sed "s/^/kind.sh: $1: /" >&2 || true
+			kubectl -n "$ns" delete pod "$1" --wait=true >/dev/null
+			return 1
+			;;
 		esac
 		i=$((i + 1))
-		[ "$i" -lt 90 ] || die "the probe pod $1 did not finish: $phase" "read kubectl -n $ns describe pod/$1"
+		if [ "$i" -ge 120 ]; then
+			kubectl -n "$ns" logs "$1" 2>&1 | tail -n 20 | sed "s/^/kind.sh: $1: /" >&2 || true
+			die "the probe pod $1 did not finish in 4 minutes: $phase" "read kubectl -n $ns describe pod/$1"
+		fi
 		sleep 2
 	done
 }
@@ -288,6 +296,8 @@ probe np-proxy app=np-probe,aries-proxy=true "$(connects "$svc" 8080)" ||
 as_ariesd="app.kubernetes.io/name=aries,app.kubernetes.io/instance=$release,app.kubernetes.io/component=server"
 probe np-egress-pg "$as_ariesd" "$(connects "postgres.$ns.svc.cluster.local" 5432)" ||
 	die "ariesd's policy does not let it reach Postgres" "read networkPolicy.postgres.to"
+probe np-egress-api-control app=np-probe "$(connects kubernetes.default.svc.cluster.local 443)" ||
+	die "a pod no policy selects cannot reach the API server, so the egress check below would prove nothing" "read kubectl -n $ns get networkpolicy"
 probe np-egress-api "$as_ariesd" "$(refused kubernetes.default.svc.cluster.local 443)" ||
 	die "ariesd's policy lets it reach the API server" "read networkPolicy.extraEgress: it must name no more than ariesd needs"
 # The same address, from a pod the policy does not select, must connect,
@@ -305,11 +315,17 @@ say "proxy mode: aries through the proxy with X25519MLKEM768, the policy enforce
 # shellcheck disable=SC2086 # as above
 upgrade --wait $proxied --set collector.enabled=true --set-string collector.scrapers[0].podSelector.matchLabels.aries-scraper=true
 ip=$(kubectl -n "$ns" get pod -l "app.kubernetes.io/name=aries,app.kubernetes.io/instance=$release" -o jsonpath='{.items[0].status.podIP}')
-# Forty tries, three seconds apart: the Collector scrapes every 15.
-get="exec 3<>/dev/tcp/$ip/9090 && printf 'GET /metrics HTTP/1.0\\r\\nHost: x\\r\\n\\r\\n' >&3 && cat <&3"
-scrape="for i in \$(seq 1 40); do if timeout 5 bash -c \"$get\" 2>/dev/null | grep -q '^aries_'; then exit 0; fi; sleep 3; done; exit 1"
+# Twenty tries, each a GET of at most five seconds with Connection: close
+# into a file, three seconds apart, so the whole fits the probe's four
+# minutes; the Collector scrapes every 15. Each try prints the answer's
+# first lines and its count of aries_ lines, so a failure shows what the
+# port said.
+get="exec 3<>/dev/tcp/$ip/9090 && printf 'GET /metrics HTTP/1.0\\r\\nHost: x\\r\\nConnection: close\\r\\n\\r\\n' >&3 && cat <&3"
+scrape="for i in \$(seq 1 20); do timeout 5 bash -c \"$get\" >/tmp/m 2>&1; n=\$(grep -c '^aries_' /tmp/m); echo \"try \$i: \$(wc -c </tmp/m) bytes, \$n aries_ lines\"; head -n 3 /tmp/m; [ \"\$n\" -gt 0 ] && exit 0; sleep 3; done; exit 1"
 probe collector-scrape app=np-probe,aries-scraper=true "$scrape" ||
-	die "the Collector served no aries_ figures on $ip:9090 within two minutes" "read kubectl -n $ns logs deployment/$release -c collector"
+	die "the Collector served no aries_ figures on $ip:9090 in twenty tries; its answers are above" "read kubectl -n $ns logs deployment/$release -c collector"
+# The scrape above is this refusal's control: the same port, from a pod
+# the policy names, answered.
 probe collector-other app=np-probe "$(refused "$ip" 9090)" ||
 	die "a pod that is no scraper reached the Collector's port" "read the policy's metrics rule"
 say "the Collector: ariesd's figures on the pod's port, to the scrapers alone"
