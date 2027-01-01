@@ -101,6 +101,9 @@ collector:
     repository: otel/opentelemetry-collector
     tag: "0.162.0"
     digest: sha256:310a800ad69ee430e7c541796852a242c9c7db97aaad4daa5ccf843c525fbdb2
+    # Its own, not image.pullPolicy, which is Never where ariesd's image
+    # is loaded into the nodes by hand, as on kind.
+    pullPolicy: IfNotPresent
   prometheus:
     # Serve the metrics for a Prometheus that scrapes, on the pod's
     # address at this port.

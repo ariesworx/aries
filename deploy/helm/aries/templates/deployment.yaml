@@ -102,7 +102,7 @@ spec:
         # so the listener stays on loopback.
         - name: collector
           image: {{ include "aries.collectorImage" . }}
-          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          imagePullPolicy: {{ .Values.collector.image.pullPolicy }}
           restartPolicy: Always
           args: [--config, /etc/otelcol/config.yaml]
           {{- if .Values.collector.otlp.tokenSecret.name }}

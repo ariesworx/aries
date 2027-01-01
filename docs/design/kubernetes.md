@@ -1138,7 +1138,8 @@ the maintainer's answers to the worker's plan of the same day.
   ariesd's port while the same pod with it gets in (so the first is the
   policy's doing), and that a pod with ariesd's labels reaches Postgres
   and neither the API server nor an address outside. kind's own plugin,
-  kindnet, enforces NetworkPolicy, so no CNI was added. MEASURE_KIND
+  kindnet, enforces NetworkPolicy, as the job's first run of step 7 showed
+  on kind v0.33 with its node image v1.37.0, so no CNI was added.
 - **The Collector (D2).** `collector.enabled`, off by default, runs
   `otel/opentelemetry-collector` at deploy/docker's digest as a native
   sidecar, so that it starts before ariesd and takes its last export.
@@ -1150,7 +1151,10 @@ the maintainer's answers to the worker's plan of the same day.
   to an `https://` endpoint with a bearer token from a Secret, with
   ariesd's traces and log records by OTLP on loopback. ariesd pushes no
   metrics then (`OTEL_METRICS_EXPORTER=none`), so none reaches a backend
-  twice. The core distribution 0.162.0 has every component it uses.
+  twice. The core distribution 0.162.0 has every component it uses. Its
+  pull policy is `collector.image.pullPolicy` (`IfNotPresent`): the kind
+  job found the sidecar taking ariesd's, which is `Never` where ariesd's
+  image is loaded into the nodes by hand, and never starting.
   kind.sh's step 8 scrapes it from a pod the policy names and is refused
   from one it does not.
 - **Images in `deps.allow`.** At the maintainer's asking, a scope

@@ -514,7 +514,7 @@ other setting of `ariesd.yaml`:
 | `networkPolicy.proxyFrom`, `networkPolicy.from` | Who may reach ariesd's port: the proxy's peers with `proxy`, anyone in `from` with `files` (empty: anyone) | none (required with `proxy`), `[]` |
 | `networkPolicy.dns`, `networkPolicy.postgres.to`, `.port`, `networkPolicy.extraEgress` | Where ariesd may connect: DNS, Postgres, and each further egress rule | kube-dns, none (required when the policy renders), 5432, `[]` |
 | `ingress.enabled`, `.className`, `.annotations`, `.tlsSecretName` | An Ingress, with `proxy` alone, for `host`, serving the Secret named | `false` |
-| `collector.enabled`, `collector.image` | The Collector sidecar, by digest | `false`, deploy/docker's pin |
+| `collector.enabled`, `collector.image` | The Collector sidecar, by digest, with a `pullPolicy` of its own | `false`, deploy/docker's pin, `IfNotPresent` |
 | `collector.prometheus.enabled`, `.port`, `collector.scrapers` | The figures for a Prometheus that scrapes, on the pod's port, and who may scrape with a policy | `true`, 9090, `[]` |
 | `collector.otlp.endpoint`, `collector.otlp.tokenSecret` | An `https://` OTLP backend, and the Secret and key of its bearer token | none |
 | `collector.resources` | The sidecar's requests and limits | 20m and 64 MiB, at most 320 MiB |

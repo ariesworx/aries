@@ -145,6 +145,12 @@ refused() {
 		hasnt collector 'OTEL_EXPORTER_OTLP_ENDPOINT'
 		hasnt collector 'debug'
 	fi
+	# Its pull policy is its own: kind's ariesd is Never, loaded by hand,
+	# and the Collector is pulled.
+	if render collector-pull --set collector.enabled=true --set image.pullPolicy=Never; then
+		has collector-pull 'imagePullPolicy: IfNotPresent'
+		has collector-pull 'imagePullPolicy: Never'
+	fi
 	if render collector-otlp --set collector.enabled=true --set collector.prometheus.enabled=false --set collector.otlp.endpoint=https://otlp.example.com --set collector.otlp.tokenSecret.name=otlp-token; then
 		has collector-otlp 'otlphttp/backend'
 		# shellcheck disable=SC2016 # the Collector's own ${env:…}, literally
