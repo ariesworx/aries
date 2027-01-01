@@ -413,7 +413,7 @@ func Dial(ctx context.Context, cfg *Config, opts Options) (*Conn, error) {
 	c.kexNotice = kexNote.Text
 	if legacyType != "" {
 		w := legacyWarning(TransportSSH, far, fmt.Sprintf("the server's host key is %s", legacyType),
-			fmt.Sprintf("have the server's admin add a P-384 host key (docs/server.md, Adding a P-384 host key), then pin its fingerprint in server.host_keys"))
+			"have the server's admin add a P-384 host key (docs/server.md, Adding a P-384 host key), then pin its fingerprint in server.host_keys")
 		opts.warn(w)
 		c.legacyNotice = w.Text
 	}
