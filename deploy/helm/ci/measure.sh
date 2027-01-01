@@ -169,6 +169,17 @@ ariesd_ready() {
 	kubectl -n "$ns" get pods -l "$sel" -o jsonpath='{range .items[*]}{.spec.nodeName} {.status.conditions[?(@.type=="Ready")].status}{"\n"}{end}'
 }
 psql() { kubectl -n "$ns" exec deployment/postgres-fixture -c postgres -- psql -U postgres -d aries -Atc "$1"; }
+# tcp_psql runs a query over TCP, as ariesd connects: psql's own session
+# over the Unix socket reads every tcp_keepalives_* setting as 0, which
+# says nothing of a TCP connection's. The superuser's password is the
+# container's own variable, expanded inside it, never in an argv here.
+tcp_psql() {
+	# shellcheck disable=SC2016 # expanded by the container's sh, on purpose
+	kubectl -n "$ns" exec deployment/postgres-fixture -c postgres -- sh -c \
+		'PGPASSWORD=$POSTGRES_PASSWORD exec psql "host=127.0.0.1 sslmode=require user=postgres dbname=aries" -Atc "$0"' "$1"
+}
+# ariesd_log prints the last lines of ariesd's log, on a failure.
+ariesd_log() { kubectl -n "$ns" logs deployment/"$release" -c ariesd --tail=40 2>&1 | sed 's/^/measure.sh: ariesd: /' >&2 || true; }
 
 # place puts ariesd on the worker Postgres is not on, and prints that
 # worker's name.
@@ -219,7 +230,8 @@ run() {
 	out "${name}_before_connections" "$held"
 	out "${name}_before_advisory_locks" "$locks"
 	[ "$locks" -gt 0 ] || die "the old pod holds no advisory lock before the cut" "read pg_locks: the writer's lock is an advisory lock (internal/store/fence.go)"
-	out "${name}_postgres_keepalives" "$(psql "select string_agg(name || '=' || setting, ' ' order by name) from pg_settings where name like 'tcp_keepalives_%'")"
+	out "${name}_postgres_keepalives_tcp_session" "$(tcp_psql "select string_agg(name || '=' || setting, ' ' order by name) from pg_settings where name like 'tcp_keepalives_%'")"
+	out "${name}_postgres_args" "$(kubectl -n "$ns" exec deployment/postgres-fixture -c postgres -- cat /proc/1/cmdline | tr '\0' ' ' | grep -o 'tcp_keepalives_[a-z]*=[0-9]*' | tr '\n' ' ')"
 	out "${name}_node_tcp_keepalive_time" "$(kubectl -n "$ns" exec deployment/postgres-fixture -c postgres -- cat /proc/sys/net/ipv4/tcp_keepalive_time)"
 	say "$name: cutting $node off"
 	t0=$(now)
@@ -267,12 +279,20 @@ kubectl -n "$ns" get deployment postgres-fixture -o yaml |
 	sed 's/tcp_keepalives_idle=60/tcp_keepalives_idle=0/; s/tcp_keepalives_interval=10/tcp_keepalives_interval=0/; s/tcp_keepalives_count=6/tcp_keepalives_count=0/' |
 	kubectl apply -f - >/dev/null
 kubectl -n "$ns" rollout status deployment/postgres-fixture --timeout=300s >/dev/null
-# ariesd outlives Postgres's restart, and opens its lock again.
-kubectl -n "$ns" wait --for=condition=Ready pod -l "$sel" --timeout=300s >/dev/null
+# ariesd outlives Postgres's restart, but takes its writer's locks back
+# only at its next write (internal/store/fence.go), and an idle one makes
+# none: restart it, so that it takes them at its start, as a pod does.
+locks=$(psql "select count(*) from pg_locks where locktype = 'advisory' and granted")
+out postgres_restart_advisory_locks_while_idle "$locks"
+kubectl -n "$ns" rollout restart deployment/"$release" >/dev/null
+kubectl -n "$ns" rollout status deployment/"$release" --timeout=300s >/dev/null
 i=0
 until [ "$(psql "select count(*) from pg_locks where locktype = 'advisory' and granted")" -gt 0 ]; do
 	i=$((i + 1))
-	[ "$i" -lt 60 ] || die "ariesd holds no advisory lock after Postgres restarted" "read its log"
+	if [ "$i" -ge 60 ]; then
+		ariesd_log
+		die "ariesd holds no advisory lock after its restart" "read its log above"
+	fi
 	sleep 5
 done
 run default "$cap_default"
