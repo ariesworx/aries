@@ -1,0 +1,37 @@
+{{- if .Values.ingress.enabled -}}
+{{- include "aries.checkProxy" . -}}
+# The Ingress for tls.mode proxy (D14): it ends TLS, with a certificate
+# of its own, and passes each request, the WebSocket upgrade on
+# /v1/connect among them, to ariesd's plain HTTP port. Its controller must
+# offer X25519MLKEM768 with TLS 1.3, which every aries requires and the
+# chart cannot check; and it keeps a connection idle for at least 60
+# seconds (docs/deploy/kubernetes.md, Behind a proxy).
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "aries.fullname" . }}
+  labels:
+    {{- include "aries.labels" . | nindent 4 }}
+  {{- with .Values.ingress.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with .Values.ingress.className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  tls:
+    - hosts: [{{ .Values.host | quote }}]
+      secretName: {{ .Values.ingress.tlsSecretName }}
+  rules:
+    - host: {{ .Values.host | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "aries.fullname" . }}
+                port:
+                  name: http
+{{- end }}

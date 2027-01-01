@@ -1,0 +1,161 @@
+#!/bin/sh
+# The chart's renders and refusals, with helm template alone: no cluster.
+# .github/workflows/kubernetes.yml runs it before up.sh; so can anyone with
+# helm on PATH. A test, never a recommended setup.
+#
+#   template.sh      needs helm on PATH (or HELM naming one)
+#
+# Each case renders the chart with the kind example's values and some
+# more, and checks what is rendered, or that it is refused with the fix
+# named.
+set -eu
+
+here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+chart=$(CDPATH='' cd -- "$here/../aries" && pwd)
+helm=${HELM:-helm}
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+fails=0
+
+base="-f $chart/examples/kind/values.yaml --set image.digest=sha256:0000000000000000000000000000000000000000000000000000000000000000 --set project.id=00000000-0000-4000-8000-000000000000"
+# Proxy mode's values, less the ones a case leaves out: the pod network's
+# CIDR, the proxy's peers, Postgres's peers, and no TLS settings of
+# ariesd's own (kind's values set min_version).
+proxy="--set tls.mode=proxy --set config.https=null --set service.type=ClusterIP --set service.nodePort=null"
+trusted="--set tls.proxy.trusted[0]=10.244.0.0/16"
+from="--set networkPolicy.proxyFrom[0].podSelector.matchLabels.app=proxy"
+pg="--set networkPolicy.postgres.to[0].podSelector.matchLabels.app=postgres-fixture"
+
+fail() {
+	printf 'template.sh: FAIL %s: %s\n' "$1" "$2" >&2
+	fails=$((fails + 1))
+}
+
+# render NAME ARGS... renders into $work/NAME.yaml, failing the case if helm refuses.
+render() {
+	name=$1
+	shift
+	# shellcheck disable=SC2086 # $base is flags with paths this script made
+	if ! "$helm" template aries "$chart" $base "$@" >"$work/$name.yaml" 2>"$work/$name.err"; then
+		fail "$name" "refused: $(tail -n 3 "$work/$name.err")"
+		return 1
+	fi
+}
+
+# has NAME PATTERN and hasnt NAME PATTERN check a render's output.
+has() { grep -q -e "$2" "$work/$1.yaml" || fail "$1" "rendered no line matching $2"; }
+hasnt() { if grep -q -e "$2" "$work/$1.yaml"; then fail "$1" "rendered a line matching $2"; fi; }
+
+# refused NAME WANT ARGS... checks that helm refuses, with WANT in its error.
+refused() {
+	name=$1
+	want=$2
+	shift 2
+	# shellcheck disable=SC2086 # as in render
+	if "$helm" template aries "$chart" $base "$@" >/dev/null 2>"$work/$name.err"; then
+		fail "$name" "rendered; want a refusal naming $want"
+	elif ! grep -q -e "$want" "$work/$name.err"; then
+		fail "$name" "refused without naming $want: $(tail -n 2 "$work/$name.err")"
+	fi
+}
+
+# files mode, as up.sh installs it: no NetworkPolicy, no Ingress, no
+# Collector; the TLS pair copied and watched.
+# shellcheck disable=SC2086 # each is flags
+{
+	if render files; then
+		hasnt files 'kind: NetworkPolicy'
+		hasnt files 'kind: Ingress'
+		hasnt files 'name: collector'
+		has files 'name: secrets-watch'
+		has files '/run/secrets/aries/tls/tls.key'
+		has files 'containerPort: 8443'
+	fi
+
+	# files with the policy on: ingress from anyone to 8443, egress to DNS and Postgres.
+	if render files-policy --set networkPolicy.enabled=true $pg; then
+		has files-policy 'kind: NetworkPolicy'
+		has files-policy 'port: https'
+		has files-policy 'k8s-app: kube-dns'
+		has files-policy 'app: postgres-fixture'
+	fi
+	refused files-policy-no-pg 'networkPolicy.postgres.to is required' --set networkPolicy.enabled=true
+
+	# proxy mode: plain HTTP on 8080 to the trusted CIDR, behind the policy.
+	if render proxy $proxy $trusted $from $pg; then
+		has proxy 'kind: NetworkPolicy'
+		has proxy 'app: proxy'
+		has proxy 'port: http$'
+		has proxy 'containerPort: 8080'
+		has proxy 'mode: proxy'
+		has proxy '10.244.0.0/16'
+		has proxy 'listen: :8080'
+		hasnt proxy 'name: secrets-watch'
+		hasnt proxy '/run/secrets/aries/tls/'
+		hasnt proxy 'min_version'
+		hasnt proxy 'key_exchange'
+	fi
+	refused proxy-no-trusted 'tls.proxy.trusted is required' $proxy $from $pg
+	refused proxy-no-from 'networkPolicy.proxyFrom is required' $proxy $trusted $pg
+	refused proxy-no-pg 'networkPolicy.postgres.to is required' $proxy $trusted $from
+	# kind's values set min_version 1.3, which proxy mode refuses unless
+	# config.https goes.
+	keep="--set tls.mode=proxy --set service.type=ClusterIP --set service.nodePort=null"
+	refused proxy-min-version 'config.https.tls.min_version cannot apply with tls.mode proxy' $keep $trusted $from $pg
+	refused proxy-kex 'config.https.tls.key_exchange cannot apply' $keep $trusted $from $pg --set config.https.tls.min_version=null --set config.https.tls.key_exchange=hybrid
+	# D14's switch: proxy with no policy, for a cluster that enforces none.
+	if render proxy-unenforced $proxy $trusted --set networkPolicy.enforced=false; then
+		hasnt proxy-unenforced 'kind: NetworkPolicy'
+	fi
+	# ... and its notes warn of it, as a client-side dry run prints them.
+	# shellcheck disable=SC2086 # as in render
+	if "$helm" install aries "$chart" --dry-run=client $base $proxy $trusted --set networkPolicy.enforced=false >"$work/notes.yaml" 2>"$work/notes.err"; then
+		has notes 'WARNING: networkPolicy.enforced is false'
+		has notes 'X25519MLKEM768'
+	else
+		fail notes "refused: $(tail -n 3 "$work/notes.err")"
+	fi
+	# The Ingress, with proxy alone.
+	if render proxy-ingress $proxy $trusted $from $pg --set ingress.enabled=true --set ingress.className=nginx --set ingress.tlsSecretName=aries-ingress-tls; then
+		has proxy-ingress 'kind: Ingress'
+		has proxy-ingress 'secretName: aries-ingress-tls'
+		has proxy-ingress 'name: http$'
+	fi
+	refused ingress-files 'ingress.enabled is for tls.mode proxy' --set ingress.enabled=true --set ingress.tlsSecretName=x
+	refused ingress-no-secret 'ingress.tlsSecretName is required' $proxy $trusted $from $pg --set ingress.enabled=true
+	refused mode-acme 'tls.mode' --set tls.mode=acme
+
+	# The Collector: off by default, opt-in by digest, ariesd's metrics not pushed.
+	if render collector --set collector.enabled=true; then
+		has collector 'name: collector'
+		has collector 'otel/opentelemetry-collector:0.162.0@sha256:'
+		has collector 'targets:'
+		has collector '127.0.0.1:9464'
+		has collector 'endpoint: 0.0.0.0:9090'
+		has collector 'name: OTEL_METRICS_EXPORTER'
+		hasnt collector 'otlphttp/backend'
+		hasnt collector 'OTEL_EXPORTER_OTLP_ENDPOINT'
+		hasnt collector 'debug'
+	fi
+	if render collector-otlp --set collector.enabled=true --set collector.prometheus.enabled=false --set collector.otlp.endpoint=https://otlp.example.com --set collector.otlp.tokenSecret.name=otlp-token; then
+		has collector-otlp 'otlphttp/backend'
+		# shellcheck disable=SC2016 # the Collector's own ${env:…}, literally
+		has collector-otlp 'Bearer ${env:BACKEND_TOKEN}'
+		has collector-otlp 'name: BACKEND_TOKEN'
+		has collector-otlp 'value: http://127.0.0.1:4318'
+		hasnt collector-otlp 'endpoint: 0.0.0.0:9090'
+	fi
+	refused collector-nowhere 'collector.enabled needs somewhere to send' --set collector.enabled=true --set collector.prometheus.enabled=false
+	refused collector-http 'want an https:// URL' --set collector.enabled=true --set collector.otlp.endpoint=http://otlp.example.com
+	# With the policy, the metrics port is admitted, to the scrapers alone.
+	if render collector-policy --set collector.enabled=true --set networkPolicy.enabled=true $pg --set collector.scrapers[0].namespaceSelector.matchLabels.name=monitoring; then
+		has collector-policy 'port: metrics'
+		has collector-policy 'name: monitoring'
+	fi
+}
+
+if [ "$fails" -gt 0 ]; then
+	printf 'template.sh: %d checks failed\n' "$fails" >&2
+	exit 1
+fi
+printf 'template.sh: every render and refusal as it should be\n'

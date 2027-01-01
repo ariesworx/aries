@@ -50,17 +50,36 @@ helm.sh/chart: {{ printf "%s-%s" $root.Chart.Name $root.Chart.Version }}
 {{- if index . 1 -}}
 {{- $args = concat $args (list "--watch" (index . 1)) -}}
 {{- end -}}
+{{- if eq (include "aries.proxy" $root) "true" -}}
+{{- $args = concat $args (list "/run/secrets/aries/stand-in/principals.key") -}}
+{{- else -}}
 {{- $args = concat $args (list "/run/secrets/aries/tls/tls.crt" "/run/secrets/aries/tls/tls.key" "/run/secrets/aries/stand-in/principals.key") -}}
+{{- end -}}
 {{- toJson $args -}}
+{{- end -}}
+
+{{/* "true" when the proxy ends TLS (tls.mode proxy), so that ariesd has no TLS pair. */}}
+{{- define "aries.proxy" -}}
+{{- eq .Values.tls.mode "proxy" -}}
+{{- end -}}
+
+{{/* ariesd's port in the pod, and its name: https with files, http behind a proxy. */}}
+{{- define "aries.port" -}}
+{{- if eq (include "aries.proxy" .) "true" }}{{ int .Values.tls.proxy.port }}{{ else }}8443{{ end -}}
+{{- end -}}
+{{- define "aries.portName" -}}
+{{- if eq (include "aries.proxy" .) "true" }}http{{ else }}https{{ end -}}
 {{- end -}}
 
 {{/* The copy's mounts: the memory emptyDir, and the Secret volumes read-only. */}}
 {{- define "aries.secretsMounts" -}}
 - name: run
   mountPath: /run/pod
+{{- if ne (include "aries.proxy" .) "true" }}
 - name: tls
   mountPath: /run/secrets/aries/tls
   readOnly: true
+{{- end }}
 - name: stand-in
   mountPath: /run/secrets/aries/stand-in
   readOnly: true
@@ -104,6 +123,7 @@ seccompProfile:
 
 {{/* The Secret volumes the copy reads: the TLS pair and the stand-in key. */}}
 {{- define "aries.secretVolumes" -}}
+{{- if ne (include "aries.proxy" .) "true" }}
 - name: tls
   secret:
     secretName: {{ .Values.tls.secretName }}
@@ -111,6 +131,7 @@ seccompProfile:
     items:
       - {key: tls.crt, path: tls.crt}
       - {key: tls.key, path: tls.key}
+{{- end }}
 - name: stand-in
   secret:
     secretName: {{ .Values.principalsKey.secretName }}
@@ -177,7 +198,7 @@ seccompProfile:
 {{- if not .Values.host -}}
 {{- fail "host is required: the name clients reach the server by, which gives https.public_urls (set publicUrls instead for several)" -}}
 {{- end -}}
-{{- if eq (int .Values.service.port) 443 -}}
+{{- if or (eq (include "aries.proxy" .) "true") (eq (int .Values.service.port) 443) -}}
 {{- toJson (list (printf "https://%s" .Values.host)) -}}
 {{- else -}}
 {{- toJson (list (printf "https://%s:%d" .Values.host (int .Values.service.port))) -}}
@@ -202,7 +223,14 @@ seccompProfile:
 {{- $tls := get $https "tls" | default dict -}}
 {{- range $k := list "mode" "files" "acme" "proxy" -}}
 {{- if hasKey $tls $k -}}
-{{- fail (printf "config.https.tls.%s is the chart's: set tls.mode and tls.secretName instead" $k) -}}
+{{- fail (printf "config.https.tls.%s is the chart's: set tls.mode and tls.secretName, or tls.proxy.trusted, instead" $k) -}}
+{{- end -}}
+{{- end -}}
+{{- if eq (include "aries.proxy" .) "true" -}}
+{{- range $k := list "min_version" "key_exchange" -}}
+{{- if get $tls $k -}}
+{{- fail (printf "config.https.tls.%s cannot apply with tls.mode proxy, where the proxy ends TLS: remove it, and set the proxy's own TLS to TLS 1.3 with X25519MLKEM768 (docs/deploy/kubernetes.md, Behind a proxy)" $k) -}}
+{{- end -}}
 {{- end -}}
 {{- end -}}
 {{- $tel := get $c "telemetry" | default dict -}}
@@ -216,21 +244,20 @@ seccompProfile:
 {{/* ariesd.yaml: config:, with the chart's own settings over it. */}}
 {{- define "aries.config" -}}
 {{- include "aries.checkConfig" . -}}
-{{- if ne .Values.tls.mode "files" -}}
-{{- fail "tls.mode: only files is offered; proxy waits for its NetworkPolicy, and ACME is not offered (docs/deploy/kubernetes.md)" -}}
-{{- end -}}
-{{- if not .Values.tls.secretName -}}
-{{- fail "tls.secretName is required: a Secret of type kubernetes.io/tls with tls.crt and tls.key" -}}
-{{- end -}}
+{{- include "aries.checkProxy" . -}}
 {{- $dir := include "aries.secretsDir" . -}}
+{{- $tlsOwned := dict "mode" "files" "files" (dict "cert" (printf "%s/tls.crt" $dir) "key" (printf "%s/tls.key" $dir)) -}}
+{{- if eq (include "aries.proxy" .) "true" -}}
+{{- $tlsOwned = dict "mode" "proxy" "proxy" (dict "trusted" .Values.tls.proxy.trusted) -}}
+{{- end -}}
 {{- $owned := dict
   "transports" (list "https")
   "socket" (include "aries.socket" .)
   "control_schema" .Values.controlSchema
   "https" (dict
-    "listen" ":8443"
+    "listen" (printf ":%s" (include "aries.port" .))
     "public_urls" (include "aries.publicUrls" . | fromJsonArray)
-    "tls" (dict "mode" "files" "files" (dict "cert" (printf "%s/tls.crt" $dir) "key" (printf "%s/tls.key" $dir))))
+    "tls" $tlsOwned)
   "telemetry" (dict
     "listen" (include "aries.telemetryListen" .)
     "principals_key" (printf "%s/principals.key" $dir))
@@ -240,4 +267,115 @@ seccompProfile:
 {{- end -}}
 {{- $merged := mustMergeOverwrite (deepCopy .Values.config) $owned -}}
 {{- toYaml $merged -}}
+{{- end -}}
+
+{{/* The TLS mode's values (D14): files needs its Secret, proxy its trusted addresses and, unless networkPolicy.enforced is false, the proxy's peers. */}}
+{{- define "aries.checkProxy" -}}
+{{- $m := .Values.tls.mode -}}
+{{- if not (has $m (list "files" "proxy")) -}}
+{{- fail (printf "tls.mode %q: want files, which ariesd ends TLS with, or proxy, behind an Ingress that ends it; ACME is not offered (docs/deploy/kubernetes.md, TLS)" $m) -}}
+{{- end -}}
+{{- if and (eq $m "files") (not .Values.tls.secretName) -}}
+{{- fail "tls.secretName is required with tls.mode files: a Secret of type kubernetes.io/tls with tls.crt and tls.key" -}}
+{{- end -}}
+{{- if eq $m "proxy" -}}
+{{- if not .Values.tls.proxy.trusted -}}
+{{- fail "tls.proxy.trusted is required with tls.mode proxy: the addresses or CIDRs the proxy's pods connect from, usually the pod network's, such as 10.244.0.0/16 (docs/deploy/kubernetes.md, Behind a proxy)" -}}
+{{- end -}}
+{{- if and .Values.networkPolicy.enforced (not .Values.networkPolicy.proxyFrom) -}}
+{{- fail "networkPolicy.proxyFrom is required with tls.mode proxy: the NetworkPolicyPeers of the proxy's pods, since any pod in tls.proxy.trusted could otherwise claim to be the proxy; on a cluster that enforces no NetworkPolicy, set networkPolicy.enforced: false, and read the warning it prints (docs/deploy/kubernetes.md, Behind a proxy)" -}}
+{{- end -}}
+{{- end -}}
+{{- if and .Values.ingress.enabled (ne $m "proxy") -}}
+{{- fail "ingress.enabled is for tls.mode proxy: with files, forward TLS unopened to the Service (a passthrough load balancer, a Gateway TLSRoute, or the controller's passthrough)" -}}
+{{- end -}}
+{{- if and .Values.ingress.enabled (not .Values.ingress.tlsSecretName) -}}
+{{- fail "ingress.tlsSecretName is required with ingress.enabled: the kubernetes.io/tls Secret the Ingress serves for host" -}}
+{{- end -}}
+{{- if and .Values.ingress.enabled (not .Values.host) -}}
+{{- fail "host is required with ingress.enabled: the name the Ingress serves" -}}
+{{- end -}}
+{{- if eq (include "aries.networkPolicy" .) "true" -}}
+{{- if not .Values.networkPolicy.postgres.to -}}
+{{- fail "networkPolicy.postgres.to is required when the NetworkPolicy renders: the NetworkPolicyPeers of Postgres, a podSelector or an ipBlock, since ariesd may reach nothing else but DNS and networkPolicy.extraEgress" -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/* "true" when the NetworkPolicy renders: always with proxy unless networkPolicy.enforced is false, and with files when networkPolicy.enabled. */}}
+{{- define "aries.networkPolicy" -}}
+{{- if eq (include "aries.proxy" .) "true" -}}
+{{- ternary "true" "false" (and .Values.networkPolicy.enforced true) -}}
+{{- else -}}
+{{- ternary "true" "false" (and .Values.networkPolicy.enabled true) -}}
+{{- end -}}
+{{- end -}}
+
+{{/* The Collector sidecar's values (D2). */}}
+{{- define "aries.checkCollector" -}}
+{{- $c := .Values.collector -}}
+{{- if $c.enabled -}}
+{{- if not $c.image.digest -}}
+{{- fail "collector.image.digest is required: the chart pins the Collector by digest" -}}
+{{- end -}}
+{{- if and (not $c.prometheus.enabled) (not $c.otlp.endpoint) -}}
+{{- fail "collector.enabled needs somewhere to send: collector.prometheus.enabled for a Prometheus that scrapes, or collector.otlp.endpoint for a backend that takes OTLP, or both" -}}
+{{- end -}}
+{{- if and $c.otlp.endpoint (not (hasPrefix "https://" $c.otlp.endpoint)) -}}
+{{- fail (printf "collector.otlp.endpoint %q: want an https:// URL, so that the telemetry is not sent in the clear" $c.otlp.endpoint) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/* The Collector image by tag and digest. */}}
+{{- define "aries.collectorImage" -}}
+{{- $i := .Values.collector.image -}}
+{{- if $i.tag -}}
+{{- printf "%s:%s@%s" $i.repository $i.tag $i.digest -}}
+{{- else -}}
+{{- printf "%s@%s" $i.repository $i.digest -}}
+{{- end -}}
+{{- end -}}
+
+{{/* The Collector's configuration: deploy/observability/collector.yaml's receivers and processors (files/collector-base.yaml, held to it by scripts/kubernetes_test.go), with the exporters the values ask for in place of its debug exporter. Metrics come by the scrape of ariesd's loopback listener, under the names the alert rules use; traces and log records by OTLP on loopback, when they go anywhere. */}}
+{{- define "aries.collectorConfig" -}}
+{{- $c := .Values.collector -}}
+{{- $cfg := .Files.Get "files/collector-base.yaml" | fromYaml -}}
+{{- $exporters := dict -}}
+{{- $metrics := list -}}
+{{- if $c.prometheus.enabled -}}
+{{- $_ := set $exporters "prometheus" (dict "endpoint" (printf "0.0.0.0:%d" (int $c.prometheus.port))) -}}
+{{- $metrics = append $metrics "prometheus" -}}
+{{- end -}}
+{{- $pipelines := dict -}}
+{{- if $c.otlp.endpoint -}}
+{{- $backend := dict "endpoint" $c.otlp.endpoint -}}
+{{- if $c.otlp.tokenSecret.name -}}
+{{- $_ := set $backend "headers" (dict "Authorization" "Bearer ${env:BACKEND_TOKEN}") -}}
+{{- end -}}
+{{- $_ := set $exporters "otlphttp/backend" $backend -}}
+{{- $metrics = append $metrics "otlphttp/backend" -}}
+{{- $_ := set $pipelines "traces" (dict "receivers" (list "otlp") "processors" (list "memory_limiter") "exporters" (list "otlphttp/backend")) -}}
+{{- $_ := set $pipelines "logs" (dict "receivers" (list "otlp") "processors" (list "memory_limiter") "exporters" (list "otlphttp/backend")) -}}
+{{- else -}}
+{{- $_ := unset $cfg.receivers "otlp" -}}
+{{- end -}}
+{{- $_ := set $pipelines "metrics" (dict "receivers" (list "prometheus/ariesd") "processors" (list "memory_limiter") "exporters" $metrics) -}}
+{{- $_ := set $cfg "exporters" $exporters -}}
+{{- $_ := set $cfg.service "pipelines" $pipelines -}}
+{{- toYaml $cfg -}}
+{{- end -}}
+
+{{/* ariesd's OTEL_* variables with the Collector on: no metrics pushed, since the Collector scrapes them; traces and log records to its loopback receiver when it sends them on. */}}
+{{- define "aries.collectorEnv" -}}
+- name: OTEL_METRICS_EXPORTER
+  value: none
+{{- if .Values.collector.otlp.endpoint }}
+- name: OTEL_EXPORTER_OTLP_ENDPOINT
+  value: http://127.0.0.1:4318
+- name: OTEL_EXPORTER_OTLP_PROTOCOL
+  value: http/protobuf
+- name: OTEL_LOGS_EXPORTER
+  value: otlp
+{{- end }}
 {{- end -}}

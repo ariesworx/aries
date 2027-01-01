@@ -19,9 +19,11 @@ spec:
   selector:
     {{- include "aries.selectorLabels" . | nindent 4 }}
   ports:
-    - name: https
-      port: {{ .Values.service.port }}
-      targetPort: https
+    # Behind a proxy, plain HTTP on ariesd's own port, which the Ingress
+    # names as its backend; with files, HTTPS on service.port.
+    - name: {{ include "aries.portName" . }}
+      port: {{ ternary (include "aries.port" . | int) .Values.service.port (eq (include "aries.proxy" .) "true") }}
+      targetPort: {{ include "aries.portName" . }}
       protocol: TCP
       {{- with .Values.service.nodePort }}
       nodePort: {{ . }}

@@ -1,5 +1,23 @@
 ariesd runs as {{ include "aries.fullname" . }} in {{ .Release.Namespace }}, one Recreate replica,
 serving {{ include "aries.publicUrls" . }} over HTTPS.
+{{- if eq (include "aries.proxy" .) "true" }}
+
+Behind a proxy (tls.mode proxy): ariesd serves plain HTTP on port {{ include "aries.port" . }} to
+{{ join ", " .Values.tls.proxy.trusted }}, and the proxy's TLS is the one clients check. It must offer
+TLS 1.3 with X25519MLKEM768, or every aries refuses it; the chart cannot check it:
+
+  openssl s_client -connect HOST:443 -tls1_3 -groups X25519MLKEM768 </dev/null
+
+The key proof is not bound to the client's TLS session behind a proxy. Passthrough
+to tls.mode files keeps it bound, and is the recommended way (docs/deploy/kubernetes.md, TLS).
+{{- if ne (include "aries.networkPolicy" .) "true" }}
+
+WARNING: networkPolicy.enforced is false, so no NetworkPolicy keeps other pods in
+{{ join ", " .Values.tls.proxy.trusted }} from reaching ariesd's plain HTTP port and claiming to be
+the proxy. Use this only on a cluster whose network plugin enforces no NetworkPolicy,
+and only while nothing else runs in that CIDR; better, switch to passthrough and files.
+{{- end }}
+{{- end }}
 {{- if .Release.IsInstall }}
 
 control init ran first, as the pre-install hook: it made the control store

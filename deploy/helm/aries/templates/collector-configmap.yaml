@@ -1,0 +1,14 @@
+{{- if .Values.collector.enabled -}}
+{{- include "aries.checkCollector" . -}}
+# The Collector sidecar's configuration (D2). No secret: a backend's
+# token is BACKEND_TOKEN, from collector.otlp.tokenSecret.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "aries.fullname" . }}-collector
+  labels:
+    {{- include "aries.labels" . | nindent 4 }}
+data:
+  config.yaml: |
+    {{- include "aries.collectorConfig" . | nindent 4 }}
+{{- end }}
