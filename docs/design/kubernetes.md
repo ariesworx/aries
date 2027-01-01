@@ -1144,10 +1144,15 @@ the maintainer's answers to the worker's plan of the same day.
   Postgres's defaults a lost node leaves the server down for up to about
   two hours and a quarter, whether or not the node returns; §2's "once
   Postgres notices" is that long. The guide gives the operator's
-  recovery: end the session whose `application_name` is `ariesd writer
-  locks` and holds advisory locks, once no pod has its `client_addr`.
-  `measure.sh` now expects that with the defaults, ends the session so,
-  and records the time to a ready pod after it.
+  recovery, which ends no live ariesd's session however addresses look
+  behind NAT: scale ariesd to 0, wait until no pod of it is listed (one on
+  a lost node is deleted by force only once that node is gone for good),
+  end every session whose `application_name` is `ariesd writer locks`,
+  and scale back to 1. `measure.sh` now expects the stale session with
+  the defaults, follows those steps, and records the time from the first
+  to a ready pod. Review found the first version of the recovery, which
+  ended a session by its `client_addr` once no pod had it, unsafe
+  wherever that address is a node's or a gateway's.
 - **`proxy` (D14).** `tls.mode: proxy` has ariesd serve plain HTTP on
   `tls.proxy.port` (8080) to `tls.proxy.trusted`, a required list with no
   default, and the chart renders `templates/networkpolicy.yaml` with it:

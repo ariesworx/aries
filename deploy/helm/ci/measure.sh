@@ -288,21 +288,32 @@ run() {
 	# backend, which holds the writer's lock, stands until the kernel's
 	# keepalive finds its peer dead, two hours and more, since nothing of
 	# the pod's address answers, not even with a reset. The new pod is
-	# refused by the fence meanwhile. The recovery the guide gives:
-	# terminate that backend, once no pod has its address.
+	# refused by the fence meanwhile. The recovery the guide gives
+	# (docs/deploy/kubernetes.md, Postgres), step by step: stop ariesd,
+	# wait until no pod of it exists, end every writer's-lock session,
+	# start it again.
 	out "${name}_one_pod_ready_after_reconnect_s" "over $wait_after (a stale backend holds the writer's lock)"
 	out "${name}_stale_backends" "$(psql "select count(*) from pg_stat_activity where client_addr = '$oldip'")"
-	if kubectl get pods -A -o jsonpath='{range .items[*]}{.status.podIP}{"\n"}{end}' | grep -qx -- "$oldip"; then
-		dump_pods
-		die "$name: a pod still has the old pod's address $oldip" "terminate no backend of a live pod: read the pods above"
-	fi
-	psql "select pg_terminate_backend(pid) from pg_stat_activity where client_addr = '$oldip' and application_name = 'ariesd writer locks'" >/dev/null
 	t2=$(now)
+	kubectl -n "$ns" scale deployment/"$release" --replicas=0 >/dev/null
+	i=0
+	until [ -z "$(kubectl -n "$ns" get pods -l "$sel" -o name)" ]; do
+		i=$((i + 5))
+		if [ "$i" -ge 300 ]; then
+			dump_pods
+			die "$name: a pod of ariesd is still listed 300 s after scaling to 0" "the guide's step 2: wait for it, or delete it by force once its node is gone for good"
+		fi
+		sleep 5
+	done
+	ended=$(psql "select count(pg_terminate_backend(pid)) from pg_stat_activity where application_name = 'ariesd writer locks' and datname = current_database()")
+	out "${name}_writer_sessions_ended" "$ended"
+	[ "$ended" -gt 0 ] || die "$name: no writer's-lock session to end, yet the pod was refused" "read pg_stat_activity: the refusal's session is not named 'ariesd writer locks'"
+	kubectl -n "$ns" scale deployment/"$release" --replicas=1 >/dev/null
 	if ! one_ready 600; then
 		dump_pods
-		die "$name: no one pod of ariesd ready within 600 s of terminating the stale backend" "read the pods above"
+		die "$name: no one pod of ariesd ready within 600 s of the recovery" "read the pods above"
 	fi
-	out "${name}_one_pod_ready_after_terminate_s" "$(($(now) - t2))"
+	out "${name}_one_pod_ready_after_recovery_s" "$(($(now) - t2))"
 }
 
 # one_ready SECONDS waits up to SECONDS for one pod of ariesd, ready:

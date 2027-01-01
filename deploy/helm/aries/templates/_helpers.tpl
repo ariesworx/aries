@@ -352,11 +352,11 @@ seccompProfile:
 {{- fail "collector.enabled needs somewhere to send: collector.prometheus.enabled for a Prometheus that scrapes, or collector.otlp.endpoint for a backend that takes OTLP, or both" -}}
 {{- end -}}
 {{- /* A credential in the URL would be in the ConfigMap: refused first, as agenttel.CheckEndpoint refuses one, and the URL is not printed. */ -}}
-{{- if and $c.otlp.endpoint (regexMatch "^[A-Za-z][A-Za-z0-9+.-]*://[^/?#]*@" $c.otlp.endpoint) -}}
+{{- if and $c.otlp.endpoint (regexMatch "^([A-Za-z][A-Za-z0-9+.-]*://)?[^/?#]*@" $c.otlp.endpoint) -}}
 {{- fail "collector.otlp.endpoint carries a user or password before its host, which would be in the ConfigMap: remove it, and give the token in collector.otlp.tokenSecret" -}}
 {{- end -}}
 {{- if and $c.otlp.endpoint (not (hasPrefix "https://" $c.otlp.endpoint)) -}}
-{{- fail (printf "collector.otlp.endpoint %q: want an https:// URL, so that the telemetry is not sent in the clear" $c.otlp.endpoint) -}}
+{{- fail "collector.otlp.endpoint is not an https:// URL: give https://HOST[:PORT], so that the telemetry is not sent in the clear" -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}
@@ -447,11 +447,17 @@ seccompProfile:
 {{- end -}}
 {{- $cidr := dig "ipBlock" "cidr" "" $peer | toString -}}
 {{- if $cidr -}}
-{{- if hasSuffix "/0" $cidr -}}
-{{- if $narrow -}}
-{{- fail (printf "%s[%d].ipBlock.cidr %s admits every address: name the proxy's or the scraper's pods by their labels, or their addresses, not /0" $name $i $cidr) -}}
+{{- /* A prefix shorter than /8 (IPv4) or /16 (IPv6) is, for a proxy or a scraper, as good as every address: 0.0.0.0/1 and 128.0.0.0/1 together are all of them. */ -}}
+{{- $parts := splitList "/" $cidr -}}
+{{- $min := ternary 16 8 (contains ":" $cidr) -}}
+{{- $len := -1 -}}
+{{- if and (eq (len $parts) 2) (regexMatch "^[0-9]{1,3}$" (index $parts 1)) -}}
+{{- $len = atoi (index $parts 1) -}}
 {{- end -}}
-{{- else -}}
+{{- if and $narrow (lt $len $min) -}}
+{{- fail (printf "%s[%d].ipBlock.cidr %s is wider than /%d, as good as every address for the pods that may reach ariesd: name the proxy's or the scraper's pods by their labels, or a network of /%d or narrower" $name $i $cidr $min $min) -}}
+{{- end -}}
+{{- if ge $len $min -}}
 {{- $narrowed = true -}}
 {{- end -}}
 {{- end -}}

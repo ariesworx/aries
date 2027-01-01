@@ -39,7 +39,7 @@ var (
 	unpinnedRe = regexp.MustCompile(`^(` + repoPart + `)(?::(` + tagPart + `))?$`)
 	// Where an image is named on a line of YAML: compose's and a
 	// manifest's image:, a workflow's container:.
-	imageKeyRe = regexp.MustCompile(`^\s*(?:-\s+)?(?:image|container):\s*"?([^"\s#]+)"?`)
+	imageKeyRe = regexp.MustCompile(`^\s*(?:-\s+)?(?:image|container):\s*['"]?([^"'\s#]+)['"]?`)
 	// A Dockerfile's FROM, in any case, with its stage's name.
 	fromRe = regexp.MustCompile(`(?i)^\s*from\s+(?:--platform=\S+\s+)?(\S+)(?:\s+as\s+(\S+))?`)
 	// A command-line --image, and a shell variable named for an image.
@@ -50,10 +50,23 @@ var (
 	// digest among the keys of the same block.
 	repositoryRe = regexp.MustCompile(`^(\s*)repository:\s*"?([^"\s#]*)"?\s*(?:#.*)?$`)
 	blockKeyRe   = regexp.MustCompile(`^(\s*)([A-Za-z]+):\s*"?([^"\s#]*)"?`)
-	// Tokens of a docker run that are not an image: host:port, and a
-	// volume's SRC:DST.
-	hostPortRe = regexp.MustCompile(`^[0-9.]+:[0-9]+$`)
 )
+
+// builtHere are the images built from this checkout and never pulled, by
+// name and tag: up.sh's and measure.sh's, and compose's default.
+var builtHere = map[string]bool{"ariesd-eval:dev": true, "aries-dev:local": true}
+
+// dockerValueFlags are docker run's options that take the next word as
+// their value, so that it is not the image.
+var dockerValueFlags = map[string]bool{
+	"-v": true, "--volume": true, "-e": true, "--env": true, "--env-file": true,
+	"--name": true, "--network": true, "--net": true, "--entrypoint": true,
+	"-w": true, "--workdir": true, "-u": true, "--user": true, "--mount": true,
+	"-p": true, "--publish": true, "--platform": true, "-l": true, "--label": true,
+	"--tmpfs": true, "--add-host": true, "--cap-add": true, "--cap-drop": true,
+	"--security-opt": true, "-h": true, "--hostname": true, "--dns": true,
+	"-m": true, "--memory": true, "--cpus": true, "--pull": true, "--ulimit": true,
+}
 
 // imagePin is one pin: where, and of what.
 type imagePin struct {
@@ -101,9 +114,7 @@ func scanImages(file, text string) ([]imagePin, []imageProblem) {
 	stages := map[string]bool{}
 	unpinnedRef := func(n int, ref string) {
 		m := unpinnedRe.FindStringSubmatch(ref)
-		// An image tagged dev or local is built from this checkout, never
-		// pulled (up.sh's ariesd-eval:dev, compose's aries-dev:local).
-		if literal(ref) && !strings.Contains(ref, "@sha256:") && m != nil && m[2] != "dev" && m[2] != "local" {
+		if literal(ref) && !strings.Contains(ref, "@sha256:") && m != nil && !builtHere[ref] {
 			unpinned = append(unpinned, imageProblem{file, n, ref})
 		}
 	}
@@ -145,39 +156,57 @@ func scanImages(file, text string) ([]imagePin, []imageProblem) {
 			unpinnedNamed(n, m[1])
 		}
 		if m := dockerRunRe.FindStringSubmatch(line); m != nil {
-			for _, tok := range strings.Fields(m[1]) {
-				tok = strings.Trim(tok, `"'`)
-				// An option, a host:port or a volume is no image, and an
-				// image is named with a tag when it is named at all.
-				if strings.HasPrefix(tok, "-") || hostPortRe.MatchString(tok) || !strings.Contains(tok, ":") {
+			// The image is the first word that is neither an option nor
+			// an option's value; what follows is its command.
+			toks := strings.Fields(m[1])
+			for j := 0; j < len(toks); j++ {
+				tok := strings.Trim(toks[j], `"'`)
+				if strings.HasPrefix(tok, "-") {
+					if !strings.Contains(tok, "=") && dockerValueFlags[tok] {
+						j++
+					}
 					continue
 				}
-				unpinnedRef(n, tok)
+				if tok != `\` {
+					unpinnedRef(n, tok)
+				}
+				break
 			}
 		}
 		// A values block: repository, with its tag and digest among the
-		// keys that follow at its indent. An empty digest ("") is the
-		// operator's to give; no digest at all is no pin.
+		// keys of the same block, before it or after. An empty digest ("")
+		// is the operator's to give; no digest at all is no pin.
 		if m := repositoryRe.FindStringSubmatch(line); m != nil && literal(m[2]) && m[2] != "" {
 			indent, repo := m[1], m[2]
 			tag, digest, hasDigest := "", "", false
-			for _, next := range lines[i+1:] {
-				t := strings.TrimSpace(next)
+			key := func(s string) (ok, stop bool) {
+				t := strings.TrimSpace(s)
 				if t == "" || strings.HasPrefix(t, "#") {
-					continue
+					return false, false
 				}
-				k := blockKeyRe.FindStringSubmatch(next)
+				k := blockKeyRe.FindStringSubmatch(s)
 				if k == nil || len(k[1]) < len(indent) || (len(k[1]) == len(indent) && k[2] == "repository") {
-					break
+					return false, true
 				}
 				if len(k[1]) > len(indent) {
-					continue
+					return false, false
 				}
 				switch k[2] {
 				case "tag":
 					tag = k[3]
 				case "digest":
 					digest, hasDigest = k[3], true
+				}
+				return true, false
+			}
+			for j := i - 1; j >= 0; j-- {
+				if _, stop := key(lines[j]); stop {
+					break
+				}
+			}
+			for _, next := range lines[i+1:] {
+				if _, stop := key(next); stop {
+					break
 				}
 			}
 			switch {
@@ -307,6 +336,13 @@ example.com/lib  both  MIT  2026-10-16  a module
 		{name: "docker run by variable", file: "deploy/x.sh", text: "docker run --rm \"$tls_client\" -connect \"127.0.0.1:$port\"\n" + pg + kc},
 		{name: "usage words after --image", file: "deploy/x.sh", text: "--image) image=${2:?--image needs REPOSITORY@sha256:DIGEST} ;;\ndie \"give --image as REPOSITORY\"\n" + pg + kc},
 		{name: "an image built here", file: "deploy/x.sh", text: "local_image=ariesd-eval:dev\n" + pg + kc},
+		{name: "a pulled image tagged dev", file: "deploy/x.sh", text: "tls_client=postgres:dev\n" + pg + kc, want: []string{"deploy/x.sh:1: image postgres:dev is not pinned by digest"}},
+		{name: "single quotes", file: "deploy/x/compose.yaml", text: "    image: 'postgres:18'\n" + kc, want: []string{"deploy/x/compose.yaml:1: image postgres:18 is not pinned by digest", unusedPG}},
+		{name: "an untagged docker run", file: "deploy/x.sh", text: "docker run --rm -e A=1 --network host nginx sh -c true\n" + pg + kc, want: []string{"deploy/x.sh:1: image nginx is not pinned by digest"}},
+		{name: "a docker pull", file: "deploy/x.sh", text: "docker pull -q nginx:1.31\n" + pg + kc, want: []string{"deploy/x.sh:1: image nginx:1.31 is not pinned by digest"}},
+		{name: "values with the digest before the repository", file: "deploy/helm/values.yaml", text: "image:\n  digest: " + d1 + "\n  tag: \"18.7\"\n  repository: postgres\n" + kc},
+		{name: "values whose digest is another block's", file: "deploy/helm/values.yaml", text: "a:\n  digest: " + d1 + "\nb:\n  repository: postgres\n" + kc,
+			want: []string{"deploy/helm/values.yaml:4: image postgres is not pinned by digest", unusedPG}},
 		{name: "an image variable", file: "deploy/x.sh", text: "tls_client=nginx:1.31\n" + pg + kc, want: []string{"deploy/x.sh:1: image nginx:1.31 is not pinned by digest"}},
 		{name: "not listed", file: "deploy/x.yaml", text: "image: other/image:1@" + d1 + "\n" + pg + kc, want: []string{"deploy/x.yaml:1: image other/image is not in deps.allow; add its line, scope images"}},
 		{name: "a module's line", file: "deploy/x.yaml", text: "image: example.com/lib:1@" + d1 + "\n" + pg + kc, want: []string{"deploy/x.yaml:1: image example.com/lib is in deps.allow at scope both, not images (line 4)"}},

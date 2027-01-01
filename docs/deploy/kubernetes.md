@@ -318,29 +318,41 @@ but its Postgres session, which holds the writer's lock, is not: nothing
 at the pod's old address answers, not even with a reset, so Postgres
 waits for its keepalive. With Postgres's defaults, losing a node leaves
 the server down for up to about two hours and a quarter, whether the
-node returns or not. Until then, end the stale session yourself, once
-you have made sure no pod has its address:
+node returns or not. Until then, end the stale session yourself, with
+no ariesd running, so that the one you end cannot be a live one's. A
+session's address does not tell them apart: every ariesd's
+writer's-lock session holds advisory locks, and behind NAT or a managed
+service `client_addr` is a node's or a gateway's, which no pod has.
 
-```sql
--- The session that holds ariesd's writers' locks, and where it connects from.
-SELECT a.pid, a.client_addr, a.backend_start
-  FROM pg_stat_activity a
- WHERE a.application_name = 'ariesd writer locks'
-   AND EXISTS (SELECT 1 FROM pg_locks l WHERE l.pid = a.pid AND l.locktype = 'advisory' AND l.granted);
-```
+1. **Stop ariesd**: `kubectl -n NS scale deployment/RELEASE --replicas=0`.
+2. **Wait until no pod of ariesd exists at all**, a Terminating one
+   included:
 
-```sh
-# No pod may have that address: if one does, it is a live ariesd, and its
-# session must not be ended.
-kubectl get pods -A -o wide | grep -w CLIENT_ADDR
-```
+   ```sh
+   kubectl -n NS get pods -l app.kubernetes.io/name=aries,app.kubernetes.io/instance=RELEASE -o wide
+   ```
 
-```sql
-SELECT pg_terminate_backend(PID);   -- the pid above, when no pod has its address
-```
+   A pod on the lost node stays listed, Terminating, until its node
+   answers. Delete it with `--force --grace-period=0` only once you know
+   that node is gone for good (powered off, or removed from the
+   cluster): a node that comes back would run it again beside the next
+   pod. If you cannot know, wait for the node instead, and do not go on:
+   the writer's lock is what keeps two from writing.
+3. **End every session of ariesd's writers' locks**, which are now all
+   stale, in ariesd's database, as ariesd's role or an administrator:
 
-ariesd's own role may end its own sessions. The new pod starts at its
-next try, within `CrashLoopBackOff`'s delay of at most five minutes.
+   ```sql
+   SELECT pid, client_addr, backend_start, pg_terminate_backend(pid)
+     FROM pg_stat_activity
+    WHERE application_name = 'ariesd writer locks' AND datname = current_database();
+   ```
+
+   Several rows are usual: one for each ariesd that ran since Postgres
+   last noticed one go. If another server of Aries (another release, a
+   `control_schema` of its own) uses the same database, its sessions are
+   listed too: stop it as well first, or leave out its rows.
+4. **Start ariesd again**: `kubectl -n NS scale deployment/RELEASE
+   --replicas=1`. It takes the locks at its start.
 
 ## Before you install
 

@@ -117,8 +117,14 @@ refused() {
 	# address would make the "enforced" policy open the plain port to all.
 	refused proxy-from-any-ns 'networkPolicy.proxyFrom\[0\] selects a whole namespace' $proxy $trusted $pg --set-json 'networkPolicy.proxyFrom=[{"namespaceSelector":{}}]'
 	refused proxy-from-any-pod 'networkPolicy.proxyFrom\[0\] selects a whole namespace' $proxy $trusted $pg --set-json 'networkPolicy.proxyFrom=[{"podSelector":{}}]'
-	refused proxy-from-v4-all 'ipBlock.cidr 0.0.0.0/0 admits every address' $proxy $trusted $pg --set-json 'networkPolicy.proxyFrom=[{"ipBlock":{"cidr":"0.0.0.0/0"}}]'
-	refused proxy-from-v6-all 'ipBlock.cidr ::/0 admits every address' $proxy $trusted $pg --set-json 'networkPolicy.proxyFrom=[{"ipBlock":{"cidr":"::/0"}}]'
+	refused proxy-from-v4-all 'ipBlock.cidr 0.0.0.0/0 is wider than /8' $proxy $trusted $pg --set-json 'networkPolicy.proxyFrom=[{"ipBlock":{"cidr":"0.0.0.0/0"}}]'
+	refused proxy-from-v6-all 'ipBlock.cidr ::/0 is wider than /16' $proxy $trusted $pg --set-json 'networkPolicy.proxyFrom=[{"ipBlock":{"cidr":"::/0"}}]'
+	refused proxy-from-v4-00 'ipBlock.cidr 0.0.0.0/00 is wider than /8' $proxy $trusted $pg --set-json 'networkPolicy.proxyFrom=[{"ipBlock":{"cidr":"0.0.0.0/00"}}]'
+	refused proxy-from-v4-halves 'networkPolicy.proxyFrom\[1\].ipBlock.cidr 128.0.0.0/1 is wider than /8' $proxy $trusted $pg --set-json 'networkPolicy.proxyFrom=[{"ipBlock":{"cidr":"10.0.0.0/8"}},{"ipBlock":{"cidr":"128.0.0.0/1"}}]'
+	refused proxy-from-no-length 'ipBlock.cidr 10.0.0.5 is wider than /8' $proxy $trusted $pg --set-json 'networkPolicy.proxyFrom=[{"ipBlock":{"cidr":"10.0.0.5"}}]'
+	if render proxy-from-v4-8 $proxy $trusted $pg --set-json 'networkPolicy.proxyFrom=[{"ipBlock":{"cidr":"10.0.0.0/8"}}]'; then
+		has proxy-from-v4-8 'cidr: 10.0.0.0/8'
+	fi
 	if render proxy-from-expr $proxy $trusted $pg --set-json 'networkPolicy.proxyFrom=[{"namespaceSelector":{"matchLabels":{"kubernetes.io/metadata.name":"ingress"}},"podSelector":{}}]'; then
 		has proxy-from-expr 'kubernetes.io/metadata.name: ingress'
 	fi
@@ -182,10 +188,12 @@ refused() {
 		hasnt collector-otlp 'endpoint: 0.0.0.0:9090'
 	fi
 	refused collector-nowhere 'collector.enabled needs somewhere to send' --set collector.enabled=true --set collector.prometheus.enabled=false
-	refused collector-http 'want an https:// URL' --set collector.enabled=true --set collector.otlp.endpoint=http://otlp.example.com
+	refused collector-http 'is not an https:// URL' --set collector.enabled=true --set collector.otlp.endpoint=http://otlp.example.com
 	refused collector-userinfo 'carries a user or password before its host' --set collector.enabled=true --set collector.otlp.endpoint=https://u:hunter2@otlp.example.com
 	if grep -q hunter2 "$work/collector-userinfo.err"; then fail collector-userinfo "the refusal printed the URL's password"; fi
 	refused collector-userinfo-http 'carries a user or password' --set collector.enabled=true --set collector.otlp.endpoint=http://u:hunter2@otlp.example.com
+	refused collector-userinfo-noscheme 'carries a user or password' --set collector.enabled=true --set collector.otlp.endpoint=u:hunter2@otlp.example.com
+	if grep -q hunter2 "$work/collector-userinfo-noscheme.err"; then fail collector-userinfo-noscheme "the refusal printed the URL's password"; fi
 	if grep -q hunter2 "$work/collector-userinfo-http.err"; then fail collector-userinfo-http "the refusal printed the URL's password"; fi
 	# In proxy mode the figures' port needs its scrapers named, and a port
 	# of its own.
