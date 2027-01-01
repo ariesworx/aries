@@ -1105,7 +1105,33 @@ the maintainer's answers to the worker's plan of the same day.
   narrow enough to pass is unreadable by the process. A Secret's default
   0644 is readable without `fsGroup`, and refused as others may read it.
   D3's copy stands.
-- **§2, measured** MEASURE_S2
+- **§2, measured** on a cluster of a control plane and two workers, by
+  the same script: ariesd on one worker, the Postgres fixture on the
+  other, then every packet of ariesd's worker dropped (iptables on its
+  `eth0`, no reset sent, as a lost node's), timed from the cut in
+  five-second polls. Twice, the fixture's keepalives read over a TCP
+  session as ariesd connects, the node's `tcp_keepalive_time` 7200:
+
+  | | Postgres's keepalives (idle, interval, count) | Node NotReady | Postgres ends the old pod's connections | A new pod ready on the other worker | The new pod's restarts |
+  |---|---|---|---|---|---|
+  | The fixture's, the guide's | 60 s, 10 s, 6 | 53 s | 126 s | 373 s | 0 |
+  | Postgres's defaults, the kernel's | 7200 s, 75 s, 9 | 47 s | over 600 s | over 600 s | 5 |
+
+  With the keepalives, Postgres ends the lock's connection at idle plus
+  six probes, two minutes, well before Kubernetes evicts the pod (its
+  default toleration of an unreachable node is 300 s); the new pod then
+  starts at once and is ready about six minutes after the cut, with no
+  refusal. With the defaults, the old connection would stand for over two
+  hours: the new pod is refused at each start, `the control store
+  aries_control is served by another ariesd on this database` with the
+  fix to stop that ariesd first, and waits in `CrashLoopBackOff`. So the
+  fence holds as §2 says, a Deployment recovers by itself once Postgres
+  notices, and Postgres's keepalives are what bound the outage; the
+  guide (Postgres) recommends 60, 10 and 6. Found on the way: after a
+  restart of Postgres, an idle ariesd holds no writer's lock until its
+  next write, which takes them back (`internal/store/fence.go`); the
+  fence still lets no two processes write, and a pod's start takes them
+  at once.
 - **`proxy` (D14).** `tls.mode: proxy` has ariesd serve plain HTTP on
   `tls.proxy.port` (8080) to `tls.proxy.trusted`, a required list with no
   default, and the chart renders `templates/networkpolicy.yaml` with it:

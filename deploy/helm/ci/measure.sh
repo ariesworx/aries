@@ -266,10 +266,25 @@ run() {
 	fi
 	uncut "$node"
 	cut=
+	t1=$(now)
 	kubectl wait --for=condition=Ready "node/$node" --timeout=300s >/dev/null
-	# The old pod, evicted while its node was away, goes once the node is back.
-	kubectl -n "$ns" wait --for=condition=Ready pod -l "$sel" --timeout=900s >/dev/null ||
-		die "$name: ariesd is not ready again after the node came back" "read kubectl -n $ns get pods -o wide"
+	# The old pod, evicted while its node was away, is killed once the node
+	# is back, which ends its connections; the new one starts at its next
+	# try, within CrashLoopBackOff's delay (at most five minutes). Wait for
+	# one pod of ariesd, ready: kubectl wait would also wait on the old
+	# one, which is never ready again and then gone.
+	i=0
+	until [ "$(ariesd_ready | grep -c .)" = 1 ] && ariesd_ready | grep -q ' True$'; do
+		i=$((i + 1))
+		if [ "$i" -ge 180 ]; then
+			kubectl -n "$ns" get pods -o wide >&2 || true
+			kubectl -n "$ns" get pods -l "$sel" -o jsonpath='{range .items[*]}{.metadata.name} {.spec.nodeName} {.metadata.deletionTimestamp} {.status.phase} {.status.containerStatuses[?(@.name=="ariesd")].state}{"\n"}{end}' >&2 || true
+			ariesd_log
+			die "$name: no one pod of ariesd ready within 15 minutes of the node's return" "read the pods above: an old pod still running on the rejoined node would still hold the writer's lock"
+		fi
+		sleep 5
+	done
+	out "${name}_one_pod_ready_after_reconnect_s" "$(($(now) - t1))"
 }
 
 run keepalive "$cap_keepalive"

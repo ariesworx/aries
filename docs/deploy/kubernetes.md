@@ -290,8 +290,14 @@ tcp_keepalives_count = 6
 
 Postgres then ends a vanished client's connections within two minutes
 of its last packet. A managed service exposes these as its parameters.
-What was measured on kind is in the design's
-[As built](../design/kubernetes.md#14-slices).
+Measured on kind with ariesd's node cut off: with these, a new pod was
+ready on another node about six minutes after the cut, most of it
+Kubernetes's five minutes before it evicts a pod of an unreachable node.
+With the defaults, the new pod was still refused ten minutes on, in
+`CrashLoopBackOff`, its log saying `the control store aries_control is
+served by another ariesd on this database`, and would be for over two
+hours ([As built](../design/kubernetes.md#14-slices)). That refusal is
+the writer's lock doing its job: no two pods ever write.
 
 ## Before you install
 
