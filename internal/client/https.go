@@ -2,6 +2,7 @@ package client
 
 import (
 	"context"
+	"crypto/elliptic"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
@@ -141,6 +142,15 @@ func dialSignedIn(ctx context.Context, cfg *Config, opts Options, s *SignIn) (*C
 	if err != nil {
 		return nil, err
 	}
+	// A sign-in made before P3 R2, or at an older server, may hold a
+	// P-256 key (docs/design/pqc.md §5.4): refused here unless crypto:
+	// legacy_signing: allow takes it, as a server of this release
+	// refuses it, before anything is sent.
+	if s.Key.Curve == elliptic.P256() && !cfg.AllowLegacySigning() {
+		return nil, proto.Errf(proto.CodeAuth,
+			fmt.Sprintf("run `aries login` again, which makes a P-384 key where the server accepts ES384; or set crypto: legacy_signing: allow in %s, which keeps it until a release by %s removes the setting", ConfigFile, proto.LegacySigningRemoval),
+			"this sign-in's DPoP key is P-256 (ES256), which aries refuses: NIST disallows signing with P-256 after 2027")
+	}
 	proof, err := dpop.Proof(s.Key, http.MethodGet, base+keyproof.ConnectPath, s.Token, opts.Now())
 	if err != nil {
 		return nil, err
@@ -154,6 +164,11 @@ func dialSignedIn(ctx context.Context, cfg *Config, opts Options, s *SignIn) (*C
 	c, err := greet(ctx, ws, cfg, opts)
 	if err != nil {
 		return nil, err
+	}
+	if s.Key.Curve == elliptic.P256() && cfg.AllowLegacySigning() {
+		w := legacyWarning(TransportHTTPS, hostOf(cfg.Server.URL), "this sign-in's DPoP key is P-256 (ES256)", "run `aries login` again, which makes a P-384 key")
+		opts.warn(w)
+		c.legacyNotice = w.Text
 	}
 	shown := *s
 	shown.Token, shown.Key = "", nil

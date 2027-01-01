@@ -117,11 +117,7 @@ func dialOneServer(t *testing.T, sc *ssh.ServerConfig) (serverErr, err error) {
 // edited by edit, when it is not nil.
 func dialOneServerWith(t *testing.T, sc *ssh.ServerConfig, edit func(*Config, *Options)) (serverErr, err error) {
 	t.Helper()
-	host := newKeyPair(t)
-	signer, err := ssh.NewSignerFromKey(host.priv)
-	if err != nil {
-		t.Fatal(err)
-	}
+	signer := hostSigner(t, "p384")
 	sc.PublicKeyCallback = func(ssh.ConnMetadata, ssh.PublicKey) (*ssh.Permissions, error) { return nil, nil }
 	sc.AddHostKey(signer)
 	l, err := net.Listen("tcp", "127.0.0.1:0")
@@ -140,7 +136,7 @@ func dialOneServerWith(t *testing.T, sc *ssh.ServerConfig, edit func(*Config, *O
 		done <- err
 	}()
 	cfg := &Config{Project: testProject, Key: "id", Root: t.TempDir()}
-	cfg.Server.Host, cfg.Server.Port, cfg.Server.User, cfg.Server.HostKeys = "127.0.0.1", l.Addr().(*net.TCPAddr).Port, "aries", []string{host.fingerprint()}
+	cfg.Server.Host, cfg.Server.Port, cfg.Server.User, cfg.Server.HostKeys = "127.0.0.1", l.Addr().(*net.TCPAddr).Port, "aries", []string{ssh.FingerprintSHA256(signer.PublicKey())}
 	newKeyPair(t).write(t, cfg.Root, "id", "", false)
 	opts := Options{Timeout: patience, Getenv: noEnv,
 		UserHomeDir: func() (string, error) { return cfg.Root, nil }}
@@ -160,11 +156,7 @@ func dialOneServerWith(t *testing.T, sc *ssh.ServerConfig, edit func(*Config, *O
 // that names sshd's KexAlgorithms.
 func TestFiniteFieldOnlyServerRefused(t *testing.T) {
 	t.Parallel()
-	host := newKeyPair(t)
-	signer, err := ssh.NewSignerFromKey(host.priv)
-	if err != nil {
-		t.Fatal(err)
-	}
+	signer := hostSigner(t, "p384")
 	sc := &ssh.ServerConfig{
 		Config:            ssh.Config{KeyExchanges: finiteField},
 		PublicKeyCallback: func(ssh.ConnMetadata, ssh.PublicKey) (*ssh.Permissions, error) { return nil, nil },
@@ -192,7 +184,7 @@ func TestFiniteFieldOnlyServerRefused(t *testing.T) {
 	})
 
 	cfg := &Config{Project: testProject, Key: "id", Root: t.TempDir()}
-	cfg.Server.Host, cfg.Server.Port, cfg.Server.User, cfg.Server.HostKeys = "127.0.0.1", l.Addr().(*net.TCPAddr).Port, "aries", []string{host.fingerprint()}
+	cfg.Server.Host, cfg.Server.Port, cfg.Server.User, cfg.Server.HostKeys = "127.0.0.1", l.Addr().(*net.TCPAddr).Port, "aries", []string{ssh.FingerprintSHA256(signer.PublicKey())}
 	newKeyPair(t).write(t, cfg.Root, "id", "", false)
 	c, err := Dial(t.Context(), cfg, Options{Timeout: patience, Getenv: noEnv,
 		UserHomeDir: func() (string, error) { return cfg.Root, nil }})

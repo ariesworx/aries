@@ -1,6 +1,9 @@
 package client
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"errors"
 	"os"
 	"path/filepath"
@@ -116,5 +119,30 @@ func TestSignInLive(t *testing.T) {
 	s := newSignIn(t, "https://aries.example.com")
 	if !s.Live(s.ExpiresAt.Add(-time.Second)) || s.Live(s.ExpiresAt) {
 		t.Errorf("Live: a sign-in ending at %s is live a second before and not at its end", s.ExpiresAt)
+	}
+}
+
+// A sign-in kept with a P-256 DPoP key, made before P3 R2 or at an older
+// server, is refused before anything is sent, with a fix to sign in
+// again, unless crypto: legacy_signing: allow takes it
+// (docs/design/pqc.md §5.4).
+func TestSignInP256Refused(t *testing.T) {
+	t.Parallel()
+	s := newSignIn(t, "https://aries.example.com")
+	k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Key = k
+	if !s.LegacyDPoP() || newSignIn(t, s.Server).LegacyDPoP() {
+		t.Error("LegacyDPoP is not true of a P-256 key alone")
+	}
+	cfg := &Config{Project: testProject}
+	cfg.Server.URL = s.Server
+	_, err = dialSignedIn(t.Context(), cfg, Options{Now: time.Now}, s)
+	var perr *proto.Error
+	if !errors.As(err, &perr) || perr.Code != proto.CodeAuth || !strings.Contains(perr.Message, "P-256") ||
+		!strings.Contains(perr.Fix, "aries login") || !strings.Contains(perr.Fix, "crypto: legacy_signing: allow") {
+		t.Errorf("dialSignedIn(a P-256 sign-in) = %v; want refused, with a fix to sign in again or set the allow setting", err)
 	}
 }

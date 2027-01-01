@@ -14,11 +14,13 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/ariesworx/aries/internal/dpop"
 	"github.com/ariesworx/aries/internal/httpproxy"
+	"github.com/ariesworx/aries/internal/jose"
 	"github.com/ariesworx/aries/internal/keyproof"
 	"github.com/ariesworx/aries/internal/pqtls"
 	"github.com/ariesworx/aries/internal/proto"
@@ -177,14 +179,20 @@ type Login struct {
 }
 
 // dpopKey makes the DPoP key of a sign-in at the server info describes:
-// P-384 where it lists ES384, P-256 where it lists ES256 alone or
-// nothing (a server older than ES384). Algorithms this aries does not
-// know are passed over; a list with neither is refused, before the
-// browser is sent anywhere.
-func dpopKey(info *ServerInfo) (*ecdsa.PrivateKey, error) {
+// P-384 where it lists ES384, and P-256 where it lists ES256 alone or
+// nothing (a server older than ES384) only when legacy, crypto:
+// legacy_signing: allow, is set (docs/design/pqc.md §5.4, P3 R2).
+// Algorithms this aries does not know are passed over; a list with
+// neither is refused, before the browser is sent anywhere.
+func dpopKey(info *ServerInfo, legacy bool) (*ecdsa.PrivateKey, error) {
 	var algs []string
 	if info != nil {
 		algs = info.DPoPAlgs
+	}
+	if !legacy && !slices.Contains(algs, jose.AlgES384) && (len(algs) == 0 || slices.Contains(algs, jose.AlgES256)) {
+		return nil, proto.Errf(proto.CodeVersion,
+			fmt.Sprintf("have the server's operator upgrade ariesd, which accepts ES384; or set crypto: legacy_signing: allow in %s, which keeps ES256 until a release by %s removes the setting", ConfigFile, proto.LegacySigningRemoval),
+			"the server accepts DPoP proofs signed ES256 (P-256) alone, which aries refuses to make: NIST disallows signing with P-256 after 2027")
 	}
 	k, err := dpop.NewKeyFor(algs)
 	if err != nil {
@@ -204,7 +212,7 @@ func StartLogin(cfg *Config, info *ServerInfo, provider, redirect string) (*Logi
 	if err != nil {
 		return nil, err
 	}
-	key, err := dpopKey(info)
+	key, err := dpopKey(info, cfg.AllowLegacySigning())
 	if err != nil {
 		return nil, err
 	}

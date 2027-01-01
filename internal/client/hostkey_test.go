@@ -58,7 +58,7 @@ func TestHostKeyAlgorithms(t *testing.T) {
 	// not support left out: ML-DSA under FIPS 140-3 module v1.0.0.
 	supported := ssh.SupportedAlgorithms().HostKeys
 	mldsa := slices.Contains(supported, ssh.KeyAlgoMLDSA65)
-	want := []string{ssh.KeyAlgoECDSA384, ssh.KeyAlgoED25519}
+	want := []string{ssh.KeyAlgoECDSA384, ssh.KeyAlgoED25519, ssh.KeyAlgoECDSA256}
 	if mldsa {
 		want = append([]string{ssh.KeyAlgoMLDSA87, ssh.KeyAlgoMLDSA65}, want...)
 	}
@@ -76,13 +76,14 @@ func TestHostKeyAlgorithms(t *testing.T) {
 		kinds     []string // the server's host keys
 		presented int      // the index of the one presented
 		mldsa     bool     // needs ML-DSA in the build
+		legacy    bool     // taken only under crypto: legacy_signing: allow
 	}{
-		{"Ed25519 alone, as every server today", []string{"ed25519"}, 0, false},
-		{"Ubuntu's defaults, Ed25519 and P-256", []string{"p256", "ed25519"}, 1, false},
-		{"P-384 beside Ed25519, as the installer makes them", []string{"ed25519", "p384"}, 1, false},
-		{"P-384 alone", []string{"p384"}, 0, false},
-		{"ML-DSA-65 beside P-384 and Ed25519", []string{"ed25519", "p384", "mldsa65"}, 2, true},
-		{"ML-DSA-87 beside ML-DSA-65", []string{"mldsa65", "mldsa87", "ed25519"}, 1, true},
+		{"Ed25519 alone, under allow", []string{"ed25519"}, 0, false, true},
+		{"Ubuntu's defaults, Ed25519 and P-256, under allow", []string{"p256", "ed25519"}, 1, false, true},
+		{"P-384 beside Ed25519, as the installer makes them", []string{"ed25519", "p384"}, 1, false, false},
+		{"P-384 alone", []string{"p384"}, 0, false, false},
+		{"ML-DSA-65 beside P-384 and Ed25519", []string{"ed25519", "p384", "mldsa65"}, 2, true, false},
+		{"ML-DSA-87 beside ML-DSA-65", []string{"mldsa65", "mldsa87", "ed25519"}, 1, true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -97,6 +98,7 @@ func TestHostKeyAlgorithms(t *testing.T) {
 				fprs = append(fprs, ssh.FingerprintSHA256(s.PublicKey()))
 			}
 			w := newWelcomerKeys(t, ok, keys...)
+			w.legacy = tc.legacy
 			if _, err := w.dialPinned(t, fprs[tc.presented]); err != nil {
 				t.Errorf("Dial pinning the %s key of %q = %v, want it presented and taken", tc.kinds[tc.presented], tc.kinds, err)
 			}
@@ -145,9 +147,9 @@ func TestDialPinsAnyListedHostKey(t *testing.T) {
 		msg  []string
 	}{
 		{"one key, another", []string{testFpr},
-			[]string{"host key mismatch for 127.0.0.1: the server presented " + w.hostKey + ", a ssh-ed25519 key, but .aries.yaml pins " + testFpr}},
+			[]string{"host key mismatch for 127.0.0.1: the server presented " + w.hostKey + ", a ecdsa-sha2-nistp384 key, but .aries.yaml pins " + testFpr}},
 		{"two keys, neither", []string{testFpr, testFprNew},
-			[]string{"the server presented " + w.hostKey + ", a ssh-ed25519 key, but .aries.yaml pins " + testFpr + " and " + testFprNew}},
+			[]string{"the server presented " + w.hostKey + ", a ecdsa-sha2-nistp384 key, but .aries.yaml pins " + testFpr + " and " + testFprNew}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := w.dialPinned(t, tc.pins...)
@@ -162,6 +164,39 @@ func TestDialPinsAnyListedHostKey(t *testing.T) {
 			}
 			if !strings.Contains(pe.Fix, "server.host_keys") || !strings.Contains(pe.Fix, "docs/server.md, Adding a P-384 host key") {
 				t.Errorf("Dial pinning %v: fix %q, want it to name server.host_keys and the guide's section on adding a key", tc.pins, pe.Fix)
+			}
+		})
+	}
+}
+
+// TestLegacyHostKey: by default aries refuses a server whose host key is
+// Ed25519 or P-256, even pinned, since the fingerprint says nothing of
+// the type (docs/design/pqc.md §5.4, P3 R2), with a fix naming a P-384
+// host key and the allow setting; under crypto: legacy_signing: allow it
+// takes it and warns, naming the removal date, on the connection's
+// notices as prime says them.
+func TestLegacyHostKey(t *testing.T) {
+	t.Parallel()
+	ok := server(proto.ProtoMin, proto.ProtoMax)
+	for _, kind := range []string{"ed25519", "p256"} {
+		t.Run(kind, func(t *testing.T) {
+			t.Parallel()
+			s := hostSigner(t, kind)
+			w := newWelcomerKeys(t, ok, s)
+			_, err := w.dialPinned(t, w.hostKey)
+			pe, isPE := errors.AsType[*proto.Error](err)
+			if !isPE || pe.Code != proto.CodeAuth || !strings.Contains(pe.Message, "a "+s.PublicKey().Type()+" host key") ||
+				!strings.Contains(pe.Fix, "Adding a P-384 host key") || !strings.Contains(pe.Fix, "crypto: legacy_signing: allow") || !strings.Contains(pe.Fix, proto.LegacySigningRemoval) {
+				t.Errorf("Dial to a pinned %s host key = %v; want refused, naming its type, with a fix naming a P-384 host key and the setting", kind, err)
+			}
+			w.legacy = true
+			c, err := w.dialPinned(t, w.hostKey)
+			if err != nil {
+				t.Fatalf("Dial to a pinned %s host key under allow = %v, want it taken", kind, err)
+			}
+			notices := strings.Join(c.Notices(""), "\n")
+			if !strings.Contains(notices, "host key is "+s.PublicKey().Type()) || !strings.Contains(notices, proto.LegacySigningRemoval) {
+				t.Errorf("the notices of a connection to a %s host key under allow = %q; want a warning naming the type and %s", kind, notices, proto.LegacySigningRemoval)
 			}
 		})
 	}

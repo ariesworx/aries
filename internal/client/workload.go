@@ -125,7 +125,7 @@ func WorkloadLogin(ctx context.Context, cfg *Config, info *ServerInfo, kind, pro
 	if err != nil {
 		return nil, err
 	}
-	key, err := dpopKey(info)
+	key, err := dpopKey(info, cfg.AllowLegacySigning())
 	if err != nil {
 		return nil, err
 	}

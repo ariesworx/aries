@@ -193,6 +193,11 @@ func stepConfig(_ context.Context, st *state) Result {
 		if cfg != nil && cfg.Checkout != cfg.Root {
 			found += " (the main worktree's, for this linked worktree)"
 		}
+		if cfg != nil && cfg.AllowLegacySigning() {
+			// docs/design/pqc.md §5.4, P3 R2: said every time, as prime
+			// says it, while the setting is there.
+			return Result{Status: Note, Found: found + "; crypto: legacy_signing: allow takes Ed25519 and P-256 host keys and P-256 DPoP keys, until a release by " + proto.LegacySigningRemoval + " removes it"}
+		}
 		return Result{Status: OK, Found: found}
 	}
 	if !errors.Is(err, client.ErrNoConfig) {
@@ -551,7 +556,11 @@ func (st *state) credential() Result {
 				return refusal(err, Stop)
 			}
 			if s != nil && s.Live(st.in.Now()) {
-				return Result{Status: OK, Found: fmt.Sprintf("a sign-in kept here, at %s, sign-in %s, until %s", quoteCut(s.Provider), quoteCut(s.Grant), s.ExpiresAt.Format(time.RFC3339))}
+				r := Result{Status: OK, Found: fmt.Sprintf("a sign-in kept here, at %s, sign-in %s, until %s", quoteCut(s.Provider), quoteCut(s.Grant), s.ExpiresAt.Format(time.RFC3339))}
+				if s.LegacyDPoP() {
+					st.legacySignIn(&r)
+				}
+				return r
 			}
 			if s != nil {
 				ended = "; the sign-in kept here ended at " + s.ExpiresAt.Format(time.RFC3339)
@@ -570,7 +579,7 @@ func (st *state) credential() Result {
 			r.Found += ended
 			return r
 		}
-		return Result{Status: OK, Found: describeKeys(o, client.EnvPrivateKey) + ended}
+		return st.legacyKeys(Result{Status: OK, Found: describeKeys(o, client.EnvPrivateKey) + ended}, o)
 	}
 	path, from, err := st.cfg.KeyFile(st.in.Getenv, st.in.Home)
 	if err != nil {
@@ -611,7 +620,43 @@ func (st *state) credential() Result {
 		}
 		return r
 	}
-	return Result{Status: OK, Found: describeKeys(o, from) + ended}
+	return st.legacyKeys(Result{Status: OK, Found: describeKeys(o, from) + ended}, o)
+}
+
+// legacySignIn adds to r, a live sign-in's, that its DPoP key is P-256
+// (ES256), which aries and a server of this release refuse unless
+// crypto: legacy_signing: allow takes it (docs/design/pqc.md §5.4): a
+// warning with the fix, or a note under the setting.
+func (st *state) legacySignIn(r *Result) {
+	r.Found += "; its DPoP key is P-256 (ES256)"
+	if st.cfg.AllowLegacySigning() {
+		r.Found += ", taken under crypto: legacy_signing: allow, which a release by " + proto.LegacySigningRemoval + " removes"
+		r.Status = Note
+	} else {
+		r.Found += ", which aries refuses"
+		r.Status = Warn
+	}
+	r.Fixes = append(r.Fixes, person(Stop, "aries login"))
+}
+
+// legacyKeys warns, on r, when every key o offers is Ed25519 or P-256,
+// which a server of this release refuses unless its operator sets
+// crypto: legacy_signing: allow (docs/design/pqc.md §5.4): access, the
+// next step, says whether this server does.
+func (st *state) legacyKeys(r Result, o client.Offer) Result {
+	if len(o.Keys) == 0 {
+		return r
+	}
+	for _, k := range o.Keys {
+		if !client.LegacyKeyType(k.Type) {
+			return r
+		}
+	}
+	r.Status = Warn
+	// First, since a long finding is cut.
+	r.Found = fmt.Sprintf("a %s key, which a server refuses unless it sets crypto: legacy_signing: allow, removed by %s: %s", o.Keys[0].Type, proto.LegacySigningRemoval, r.Found)
+	r.Fixes = append(r.Fixes, person(Stop, "make a P-384 key, `ssh-keygen -t ecdsa -b 384`, and have an admin add its .pub file (`aries admin key add PRINCIPAL FILE.pub`)"))
+	return r
 }
 
 // maxUnnamed is the most key files unnamedKeys lists.

@@ -131,12 +131,8 @@ type fakeSSHD struct {
 
 func newFakeSSHD(t *testing.T, principals map[string]keyPair) *fakeSSHD {
 	t.Helper()
-	host := newKeyPair(t)
-	signer, err := ssh.NewSignerFromKey(host.priv)
-	if err != nil {
-		t.Fatal(err)
-	}
-	d := &fakeSSHD{root: t.TempDir(), home: t.TempDir(), hostKey: host.fingerprint(), signedIn: make(chan string, 4)}
+	signer := hostSigner(t, "p384")
+	d := &fakeSSHD{root: t.TempDir(), home: t.TempDir(), hostKey: ssh.FingerprintSHA256(signer.PublicKey()), signedIn: make(chan string, 4)}
 	//nolint:gosec // G408: a test stand-in; it records every key offered on purpose
 	sc := &ssh.ServerConfig{PublicKeyCallback: func(_ ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
 		fp := ssh.FingerprintSHA256(key)
@@ -458,11 +454,11 @@ func TestKeyOfAConnection(t *testing.T) {
 		env  map[string]string
 		want KeyInfo
 	}{
-		{"a key file", map[string]string{EnvKeyFile: file, "SSH_AUTH_SOCK": sock}, KeyInfo{Fingerprint: mine.fingerprint(), Source: "file", Path: file, By: EnvKeyFile}},
-		{"ssh-agent, for a configured key", map[string]string{EnvKeyFile: pub, "SSH_AUTH_SOCK": sock}, KeyInfo{Fingerprint: mine.fingerprint(), Source: "agent", Path: pub, By: EnvKeyFile}},
-		{"ssh-agent, the second of its keys", map[string]string{"SSH_AUTH_SOCK": sock}, KeyInfo{Fingerprint: mine.fingerprint(), Source: "agent", By: "ssh-agent"}},
+		{"a key file", map[string]string{EnvKeyFile: file, "SSH_AUTH_SOCK": sock}, KeyInfo{Fingerprint: mine.fingerprint(), Source: "file", Path: file, By: EnvKeyFile, Type: ssh.KeyAlgoED25519}},
+		{"ssh-agent, for a configured key", map[string]string{EnvKeyFile: pub, "SSH_AUTH_SOCK": sock}, KeyInfo{Fingerprint: mine.fingerprint(), Source: "agent", Path: pub, By: EnvKeyFile, Type: ssh.KeyAlgoED25519}},
+		{"ssh-agent, the second of its keys", map[string]string{"SSH_AUTH_SOCK": sock}, KeyInfo{Fingerprint: mine.fingerprint(), Source: "agent", By: "ssh-agent", Type: ssh.KeyAlgoED25519}},
 		{"the key's text in ARIES_PRIVATE_KEY", map[string]string{EnvPrivateKey: mine.pemText(t, ""), "SSH_AUTH_SOCK": sock},
-			KeyInfo{Fingerprint: mine.fingerprint(), Source: "env", By: EnvPrivateKey}},
+			KeyInfo{Fingerprint: mine.fingerprint(), Source: "env", By: EnvPrivateKey, Type: ssh.KeyAlgoED25519}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
