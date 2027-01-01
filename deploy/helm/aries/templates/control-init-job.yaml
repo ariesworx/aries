@@ -1,0 +1,108 @@
+{{- include "aries.checkInstall" . -}}
+# `ariesd control init` (D13): makes the control store and adopts the
+# first project from the database the DSN names, with the principals and
+# keys of controlInit.authorizedKeys, before the Deployment exists, since
+# a server of many projects does not start without them. A pre-install
+# hook alone: helm waits for it, and creates nothing else until it
+# succeeds. It is safe to run again: a reinstall on the same database
+# adds nothing already there and removes nothing an admin changed. It is
+# left in place after it ends, so its log, a failure's or the counts of a
+# success, can be read until the next install replaces it.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "aries.fullname" . }}-control-init
+  labels:
+    {{- include "aries.hookLabels" (list . "control-init") | nindent 4 }}
+  annotations:
+    helm.sh/hook: pre-install
+    helm.sh/hook-weight: "0"
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  backoffLimit: {{ .Values.controlInit.backoffLimit }}
+  activeDeadlineSeconds: {{ .Values.controlInit.activeDeadlineSeconds }}
+  template:
+    metadata:
+      # Not the Service's selector, which names ariesd's pods alone.
+      labels:
+        {{- include "aries.hookLabels" (list . "control-init") | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- include "aries.podSecurityContext" . | nindent 8 }}
+      initContainers:
+        # The Deployment's copy (D3), since control init reads the same
+        # settings, the stand-in key among them.
+        - name: secrets
+          image: {{ include "aries.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: {{ include "aries.secretsCopyArgs" (list . "") }}
+          securityContext:
+            {{- include "aries.containerSecurityContext" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.secretsWatch.resources | nindent 12 }}
+          volumeMounts:
+            {{- include "aries.secretsMounts" . | nindent 12 }}
+      containers:
+        - name: control-init
+          image: {{ include "aries.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: {{ toJson (list "control" "init" "--name" .Values.project.name "--config" "/etc/aries/ariesd.yaml" "--authorized-keys" "/etc/aries-keys/authorized_keys") }}
+          env:
+            {{- include "aries.dsnEnv" . | nindent 12 }}
+            - name: ARIESD_PROJECT
+              value: {{ .Values.project.id | quote }}
+          securityContext:
+            {{- include "aries.containerSecurityContext" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/aries
+              readOnly: true
+            - name: keys
+              mountPath: /etc/aries-keys
+              readOnly: true
+            - name: run
+              mountPath: /run/pod
+            - name: tmp
+              mountPath: /tmp
+            {{- if .Values.postgres.caSecretName }}
+            {{- include "aries.pgCAMount" . | nindent 12 }}
+            {{- end }}
+      volumes:
+        - name: config
+          configMap:
+            name: {{ include "aries.fullname" . }}-hooks
+            items:
+              - {key: ariesd.yaml, path: ariesd.yaml}
+        - name: keys
+          configMap:
+            name: {{ .Values.controlInit.authorizedKeys.configMapName }}
+            items:
+              - {key: {{ .Values.controlInit.authorizedKeys.key | quote }}, path: authorized_keys}
+        - name: run
+          emptyDir:
+            medium: Memory
+            sizeLimit: 16Mi
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+        {{- include "aries.secretVolumes" . | nindent 8 }}
+        {{- if .Values.postgres.caSecretName }}
+        {{- include "aries.pgCAVolume" . | nindent 8 }}
+        {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

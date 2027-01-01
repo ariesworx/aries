@@ -19,6 +19,16 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version }}
 {{- end -}}
 
+{{/* A hook Job's labels, (list . COMPONENT): not the Service's selector, which names ariesd's pods alone. */}}
+{{- define "aries.hookLabels" -}}
+{{- $root := index . 0 -}}
+app.kubernetes.io/part-of: aries
+app.kubernetes.io/instance: {{ $root.Release.Name }}
+app.kubernetes.io/component: {{ index . 1 }}
+app.kubernetes.io/managed-by: {{ $root.Release.Service }}
+helm.sh/chart: {{ printf "%s-%s" $root.Chart.Name $root.Chart.Version }}
+{{- end -}}
+
 {{/* The image by digest alone (docs/design/kubernetes.md §2). */}}
 {{- define "aries.image" -}}
 {{- if not .Values.image.digest -}}
@@ -69,6 +79,89 @@ appArmorProfile:
   localhostProfile: {{ .Values.appArmor.localhostProfile }}
   {{- end }}
 {{- end }}
+{{- end -}}
+
+{{/* The pod's security context, the Deployment's and each hook Job's (docs/design/kubernetes.md §7). */}}
+{{- define "aries.podSecurityContext" -}}
+runAsNonRoot: true
+runAsUser: 65532
+runAsGroup: 65532
+# Makes the Secret volumes readable by the copy; ariesd itself reads
+# only the copies, which are 0600 and its own.
+fsGroup: 65532
+seccompProfile:
+  type: RuntimeDefault
+{{- end -}}
+
+{{/* ARIESD_DSN from the operator's Secret, never in values or argv (rule 2). */}}
+{{- define "aries.dsnEnv" -}}
+- name: ARIESD_DSN
+  valueFrom:
+    secretKeyRef:
+      name: {{ .Values.dsn.secretName }}
+      key: {{ .Values.dsn.key }}
+{{- end -}}
+
+{{/* The Secret volumes the copy reads: the TLS pair and the stand-in key. */}}
+{{- define "aries.secretVolumes" -}}
+- name: tls
+  secret:
+    secretName: {{ .Values.tls.secretName }}
+    defaultMode: 0440
+    items:
+      - {key: tls.crt, path: tls.crt}
+      - {key: tls.key, path: tls.key}
+- name: stand-in
+  secret:
+    secretName: {{ .Values.principalsKey.secretName }}
+    defaultMode: 0440
+    items:
+      - {key: {{ .Values.principalsKey.key | quote }}, path: principals.key}
+{{- end -}}
+
+{{/* Postgres's CA, when postgres.caSecretName names one: a certificate, no secret, read by pgx and libpq at the path the DSN's sslrootcert= names. A mount of its own, not below /etc/aries, a ConfigMap's read-only volume, where kubelet cannot make the mount point. Callers include these only when postgres.caSecretName is set. */}}
+{{- define "aries.pgCAVolume" -}}
+- name: pg-ca
+  secret:
+    secretName: {{ .Values.postgres.caSecretName }}
+    defaultMode: 0444
+    items:
+      - {key: {{ .Values.postgres.caSecretKey | quote }}, path: ca.crt}
+{{- end -}}
+{{- define "aries.pgCAMount" -}}
+- name: pg-ca
+  mountPath: /etc/aries-pg
+  readOnly: true
+{{- end -}}
+
+{{/* The values a first install needs beyond the server's own: the first project, its keys, and how upgrades are dumped (D5, D13). */}}
+{{- define "aries.checkInstall" -}}
+{{- if not .Values.project.id -}}
+{{- fail "project.id is required: a UUID of your own for the first project, which control init adopts from the database (docs/deploy/kubernetes.md, Values)" -}}
+{{- end -}}
+{{- if not .Values.project.name -}}
+{{- fail "project.name is required: a code name for the first project, such as web" -}}
+{{- end -}}
+{{- if not .Values.controlInit.authorizedKeys.configMapName -}}
+{{- fail "controlInit.authorizedKeys.configMapName is required: a ConfigMap holding the first principals' authorized_keys lines (docs/deploy/kubernetes.md, Before you install)" -}}
+{{- end -}}
+{{- $m := .Values.upgradeDump.mode -}}
+{{- if not (has $m (list "pvc" "snapshot")) -}}
+{{- fail "upgradeDump.mode is required: pvc, a dump to a PersistentVolumeClaim you name before each upgrade that migrates, or snapshot, a managed service's snapshot; an upgrade is refused with neither (docs/deploy/kubernetes.md, Upgrades)" -}}
+{{- end -}}
+{{- if and (eq $m "pvc") (not .Values.upgradeDump.pvc.claimName) -}}
+{{- fail "upgradeDump.pvc.claimName is required with upgradeDump.mode pvc: an existing PersistentVolumeClaim in the release's namespace" -}}
+{{- end -}}
+{{- end -}}
+
+{{/* The pinned image with pg_dump. */}}
+{{- define "aries.dumpImage" -}}
+{{- $i := .Values.upgradeDump.image -}}
+{{- if $i.tag -}}
+{{- printf "%s:%s@%s" $i.repository $i.tag $i.digest -}}
+{{- else -}}
+{{- printf "%s@%s" $i.repository $i.digest -}}
+{{- end -}}
 {{- end -}}
 
 {{/* The paths the chart owns in the pod (docs/design/kubernetes.md §6). */}}

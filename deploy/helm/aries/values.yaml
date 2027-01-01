@@ -62,6 +62,70 @@ admins: []
 # The control store's schema: the chart serves many projects only (D13).
 controlSchema: aries_control
 
+# Required: the first project, which `ariesd control init` adopts from
+# the database the DSN names, in a pre-install hook Job run before the
+# Deployment (D13). A UUID of your own, and a code name.
+project:
+  id: ""
+  name: ""
+
+controlInit:
+  # Required: a ConfigMap whose key holds an authorized_keys file, the
+  # first principals and their public keys, one line each:
+  #   restrict,command="/usr/local/bin/ariesd stdio --principal alice" ecdsa-sha2-nistp384 AAAA…
+  # Public keys only, so a ConfigMap. control init imports them once at
+  # install; a reinstall on the same database adds nothing already there.
+  authorizedKeys:
+    configMapName: ""
+    key: authorized_keys
+  backoffLimit: 2
+  activeDeadlineSeconds: 300
+
+postgres:
+  # A Secret whose key caSecretKey holds the CA that Postgres's server
+  # certificate is checked against, mounted at /etc/aries-pg/ca.crt in
+  # ariesd and in both hook Jobs: give the DSN
+  # sslmode=verify-full&sslrootcert=/etc/aries-pg/ca.crt. Empty mounts
+  # none, for a DSN that needs no file.
+  caSecretName: ""
+  caSecretKey: ca.crt
+
+# The dump before an upgrade (D5): a pre-upgrade hook Job runs the new
+# image's `ariesd migrations --plan`, and when the new release migrates
+# the database, takes a dump with pg_dump before helm changes anything.
+# A failed dump fails the hook, and the upgrade stops there.
+upgradeDump:
+  # Required: pvc, a dump to upgradeDump.pvc.claimName; or snapshot, a
+  # managed service's snapshot, whose time upgradeDump.snapshot.takenAt
+  # gives at each upgrade that migrates. The install refuses neither.
+  mode: ""
+  pvc:
+    # An existing PersistentVolumeClaim in the release's namespace, which
+    # the chart never deletes.
+    claimName: ""
+  # The newest dumps kept on the claim, 1 or more.
+  keep: 5
+  snapshot:
+    # RFC 3339, within the hour before the upgrade.
+    takenAt: ""
+  # Dump at every upgrade, whether or not it migrates.
+  always: false
+  # The image with pg_dump: the official Postgres image, pinned by
+  # digest at the major version Aries tests (deploy/docker's pin). Its
+  # pg_dump dumps a server of that major version or older.
+  image:
+    repository: postgres
+    tag: "18.7"
+    digest: sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+  backoffLimit: 0
+  activeDeadlineSeconds: 3600
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      memory: 512Mi
+
 # Every other setting of ariesd.yaml (docs/server.md, Settings). The
 # chart owns transports, socket, control_schema, dsn, admins,
 # https.listen, https.public_urls, https.tls.mode, https.tls.files,
@@ -69,9 +133,11 @@ controlSchema: aries_control
 config: {}
 
 service:
-  # ClusterIP or LoadBalancer.
+  # ClusterIP, LoadBalancer, or NodePort with nodePort (a local cluster's
+  # port mapping, as the kind example uses).
   type: ClusterIP
   port: 443
+  nodePort: null
   annotations: {}
 
 # Exec probes: `ariesd probe live|ready`, which asks the loopback

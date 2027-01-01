@@ -1,0 +1,21 @@
+{{- include "aries.checkInstall" . -}}
+# What the hook Jobs read: ariesd.yaml as this release renders it, and the
+# dump's script. A pre-install hook runs before the release's own
+# ConfigMap exists, and a pre-upgrade hook must read the new release's
+# settings, so the hooks have this copy of their own, made before them
+# (weight -10) and replaced at the next hook.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "aries.fullname" . }}-hooks
+  labels:
+    {{- include "aries.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-10"
+    helm.sh/hook-delete-policy: before-hook-creation
+data:
+  ariesd.yaml: |
+    {{- include "aries.config" . | nindent 4 }}
+  dump.sh: |
+    {{- .Files.Get "files/dump.sh" | nindent 4 }}
