@@ -148,7 +148,7 @@ func dialSignedIn(ctx context.Context, cfg *Config, opts Options, s *SignIn) (*C
 	// refuses it, before anything is sent.
 	if s.Key.Curve == elliptic.P256() && !cfg.AllowLegacySigning() {
 		return nil, proto.Errf(proto.CodeAuth,
-			fmt.Sprintf("run `aries login` again, which makes a P-384 key where the server accepts ES384; or set crypto: legacy_signing: allow in %s, which keeps it until a release by %s removes the setting", ConfigFile, proto.LegacySigningRemoval),
+			fmt.Sprintf("run `aries login` again, which makes a P-384 key where the server accepts ES384, or `aries logout` to sign in by your SSH key; or set crypto: legacy_signing: allow in %s, which keeps it until a release by %s removes the setting", ConfigFile, proto.LegacySigningRemoval),
 			"this sign-in's DPoP key is P-256 (ES256), which aries refuses: NIST disallows signing with P-256 after 2027")
 	}
 	proof, err := dpop.Proof(s.Key, http.MethodGet, base+keyproof.ConnectPath, s.Token, opts.Now())

@@ -1,6 +1,8 @@
 package e2e
 
 import (
+	"crypto/ed25519"
+	"crypto/rand"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -274,6 +276,31 @@ func readFile(t *testing.T, path string) string {
 // of the keys file, which carries the end in UTC, and the list says when
 // each key ends. The end itself is the server tests' (TestKeyEnd…),
 // which move a clock.
+// An Ed25519 key is refused by the real daemon by default (docs/design/
+// pqc.md §5.4, P3 R2), with a fix naming a P-384 key and the setting.
+func TestKeyAddRefusesEd25519(t *testing.T) {
+	t.Parallel()
+	w := keysWorld(t, server.Limits{})
+	dana := w.newUser("dana", "")
+	dana.ok("admin", "principal", "add", "bob")
+	_, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pub, err := ssh.NewPublicKey(priv.Public())
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(t.TempDir(), "id_ed25519.pub")
+	if err := os.WriteFile(file, append(ssh.MarshalAuthorizedKey(pub)[:len(ssh.MarshalAuthorizedKey(pub))-1], " bob@example.com\n"...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e := dana.refused(proto.CodeForbidden, "admin", "key", "add", "bob", file)
+	if !strings.Contains(e.Message, "refuses ssh-ed25519 keys") || !strings.Contains(e.Fix, "ssh-keygen -t ecdsa -b 384") || !strings.Contains(e.Fix, "crypto: legacy_signing: allow") {
+		t.Errorf("key add of an Ed25519 key = %+v; want refused, with a fix naming a P-384 key and the setting", e)
+	}
+}
+
 func TestKeyExpires(t *testing.T) {
 	t.Parallel()
 	w := keysWorld(t, server.Limits{})

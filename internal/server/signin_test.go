@@ -750,14 +750,32 @@ func TestMetricsOfTokens(t *testing.T) {
 	if _, resp, err := wsDial(t, w.url, w.pool, http.Header{"Authorization": {"Bearer " + tok}}); err == nil || resp == nil {
 		t.Errorf("a DPoP token presented as Bearer = %v; want a refusal", err)
 	}
+	// A sign-in bound to a P-256 key, made before P3 R2, is refused at
+	// /v1/connect and counted as dpop_alg.
+	old := newAttempt(t)
+	k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old.key = k
+	oldTok := rand.Text() + rand.Text()
+	if _, err := w.ctl.SignIn(t.Context(), store.SignIn{Provider: "corp", Issuer: w.iss.URL, Subject: "00000000-0000-4000-8000-00000000a11c",
+		Address: "alice@example.com", Verified: true, ClientID: ClientCLI, Scopes: []string{"cli", "mcp"}, JKT: dpop.Thumbprint(&k.PublicKey),
+		Resource: w.url, Flow: store.FlowLoopback, Machine: "laptop", Lifetime: time.Hour, TokenHash: hashOf(oldTok)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, perr := w.connectWith(t, old, oldTok, ""); perr == nil {
+		t.Error("connect with a P-256 sign-in was not refused")
+	}
 	checkSoon(t, m, []want{
+		{"aries.https.tokens", []string{"result", "dpop_alg"}, 1},
 		{"aries.https.tokens", []string{"result", "ok"}, 1},
 		{"aries.https.tokens", []string{"result", "dpop_missing"}, 1},
 		{"aries.https.tokens", []string{"result", "dpop_replayed"}, 1},
 		{"aries.https.tokens", []string{"result", "dpop_key"}, 1},
 		{"aries.https.tokens", []string{"result", "token_unknown"}, 1},
 		{"aries.https.tokens", []string{"result", "token_scheme"}, 1},
-		{"aries.https.upgrades", []string{"result", "refused", "reason", "token"}, 5},
+		{"aries.https.upgrades", []string{"result", "refused", "reason", "token"}, 6},
 		{"aries.https.upgrades", []string{"result", "ok", "reason", "none"}, 1},
 		{"aries.https.key_proofs", []string{"result", "ok"}, 0},
 	})

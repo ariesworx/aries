@@ -276,6 +276,12 @@ func TestLegacyKeys(t *testing.T) {
 				if strings.Contains(file, ed25519Fingerprint(t, "carol")) {
 					t.Errorf("the keys file holds\n%swant carol's Ed25519 key left out", file)
 				}
+				// A keys file written before the upgrade still lets the key
+				// past sshd: the handshake refuses it.
+				if w, _, _ := dialKey(t, m.Server, carol, projA, ed25519Fingerprint(t, "carol")); w == nil || w.Err == nil || w.Err.Code != proto.CodeForbidden ||
+					!strings.Contains(w.Err.Message, "refuses ssh-ed25519 keys") {
+					t.Errorf("a handshake by carol's Ed25519 key, by default = %+v; want refused forbidden", w)
+				}
 				if st.Server.LegacySigning != proto.LegacySigningRefused || !strings.Contains(b.String(), "keys refused: 1 Ed25519 or P-256") || strings.Contains(b.String(), "crypto: legacy_signing: allow:") {
 					t.Errorf("aries admin status (%q) says\n%s\nwant one key refused, and no warning of the setting", st.Server.LegacySigning, b.String())
 				}
@@ -285,6 +291,9 @@ func TestLegacyKeys(t *testing.T) {
 				}
 				if !strings.Contains(file, ed25519Fingerprint(t, "carol")) {
 					t.Errorf("the keys file holds\n%swant carol's Ed25519 key, under allow", file)
+				}
+				if w, _, _ := dialKey(t, m.Server, carol, projA, ed25519Fingerprint(t, "carol")); w == nil || w.Err != nil {
+					t.Errorf("a handshake by carol's Ed25519 key, under allow = %+v; want welcomed", w)
 				}
 				if st.Server.LegacySigning != proto.LegacySigningAllowed || !strings.Contains(b.String(), "crypto: legacy_signing: allow: Ed25519 and P-256 signatures are taken") {
 					t.Errorf("aries admin status (%q) says\n%s\nwant the setting warned of", st.Server.LegacySigning, b.String())

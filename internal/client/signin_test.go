@@ -142,7 +142,7 @@ func TestSignInP256Refused(t *testing.T) {
 	_, err = dialSignedIn(t.Context(), cfg, Options{Now: time.Now}, s)
 	var perr *proto.Error
 	if !errors.As(err, &perr) || perr.Code != proto.CodeAuth || !strings.Contains(perr.Message, "P-256") ||
-		!strings.Contains(perr.Fix, "aries login") || !strings.Contains(perr.Fix, "crypto: legacy_signing: allow") {
+		!strings.Contains(perr.Fix, "aries login") || !strings.Contains(perr.Fix, "aries logout") || !strings.Contains(perr.Fix, "crypto: legacy_signing: allow") {
 		t.Errorf("dialSignedIn(a P-256 sign-in) = %v; want refused, with a fix to sign in again or set the allow setting", err)
 	}
 }
