@@ -6,6 +6,8 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/ariesworx/aries/internal/safetext"
@@ -53,11 +55,11 @@ type planReport struct {
 	carries migrationSet
 }
 
-// planCmd runs `ariesd migrations --plan [--json] [--config FILE]
-// [--dsn DSN]`.
+// planCmd runs `ariesd migrations --plan [--json | --out FILE] [--config
+// FILE] [--dsn DSN]`.
 func planCmd(ctx context.Context, env adminEnv, args []string) error {
 	var fl server.Settings
-	var cfgPath string
+	var cfgPath, outPath string
 	var plan, asJSON bool
 	fs := flag.NewFlagSet("migrations", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
@@ -65,6 +67,7 @@ func planCmd(ctx context.Context, env adminEnv, args []string) error {
 	fs.BoolVar(&asJSON, "json", false, "print one JSON document")
 	fs.StringVar(&cfgPath, "config", "", "config file")
 	fs.StringVar(&fl.DSN, "dsn", "", "the Postgres DSN, a postgres:// URL (no password)")
+	fs.StringVar(&outPath, "out", "", "write the --json document to FILE, 0600, and exit 0 for none and migrate")
 	if err := fs.Parse(args); err != nil {
 		return usageError(err.Error())
 	}
@@ -72,7 +75,9 @@ func planCmd(ctx context.Context, env adminEnv, args []string) error {
 	case fs.NArg() > 0:
 		return usageError("migrations takes no arguments")
 	case !plan:
-		return usageError("--json, --config and --dsn are for --plan")
+		return usageError("--json, --out, --config and --dsn are for --plan")
+	case asJSON && outPath != "":
+		return usageError("--out writes the --json document to its file: give one or the other")
 	}
 	carries := migrationSet{}
 	var err error
@@ -90,7 +95,62 @@ func planCmd(ctx context.Context, env adminEnv, args []string) error {
 		}
 		return err
 	}
-	return printPlan(env, planDoc(version.Version, carries, schemas), asJSON)
+	doc := planDoc(version.Version, carries, schemas)
+	if outPath != "" {
+		return printPlanOut(env, doc, outPath)
+	}
+	return printPlan(env, doc, asJSON)
+}
+
+// printPlanOut writes the --json document to path and the text to
+// stdout, for a Job's step in an image with no shell (the chart's
+// pre-upgrade Job, docs/design/kubernetes.md §8), which cannot read an
+// exit status of 10 as anything but a failure: so migrate exits 0, as
+// none does, and the next step reads the file. newer still exits 11,
+// which stops the Job, with the file written for it. The file is 0600
+// (it names the server's schemas), made beside path and renamed into
+// place, so a reader sees a whole document or none; a plan not read
+// writes nothing.
+func printPlanOut(env adminEnv, doc planReport, path string) error {
+	b, err := json.Marshal(doc)
+	if err != nil {
+		return fmt.Errorf("encode the plan: %w", err)
+	}
+	if err := writeFileAtomic(path, append(safetext.JSON(b), '\n')); err != nil {
+		return fmt.Errorf("write the plan to %s: %w; fix: give --out a path in a directory this user may write", safetext.From(path), err)
+	}
+	if err := printPlan(env, doc, false); err != nil && doc.Plan != planMigrate {
+		return err
+	}
+	return nil
+}
+
+// writeFileAtomic writes b to path, 0600, through a temporary file in
+// its directory renamed over it.
+func writeFileAtomic(path string, b []byte) (err error) {
+	f, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*")
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			_ = f.Close()
+			_ = os.Remove(f.Name())
+		}
+	}()
+	if err = f.Chmod(0o600); err != nil {
+		return err
+	}
+	if _, err = f.Write(b); err != nil {
+		return err
+	}
+	if err = f.Sync(); err != nil {
+		return err
+	}
+	if err = f.Close(); err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), path)
 }
 
 // planDoc is the plan for schemas against the migrations carries lists:

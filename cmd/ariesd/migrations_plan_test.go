@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -107,6 +108,82 @@ func checkPlanExit(t *testing.T, err error, code int) {
 	}
 }
 
+// TestPlanOut: with --out, the document goes to the file, 0600 (rule 2:
+// it names schemas and the server's layout), the text to stdout for a
+// Job's log, and the exit status is 0 for none and for migrate, so a
+// Job's step that has no shell to read an exit status can go on and
+// read the file; newer still refuses, with the file written for it.
+func TestPlanOut(t *testing.T) {
+	t.Parallel()
+	carries := migrationSet{project: []string{"0001_init", "0002_b"}, control: []string{"0001_init"}}
+	ctl := schemaRan("control store", "aries_control", "0001_init")
+	ctl.control = true
+	tests := []struct {
+		name    string
+		schemas []schemaAt
+		plan    string
+		code    int
+		stdout  string
+		stderr  string
+	}{
+		{"none", []schemaAt{ctl, schemaRan("project web", "project_web", "0001_init", "0002_b")}, planNone, 0,
+			"ariesd v0.3.0 runs no migration at its start: no dump is needed\n", ""},
+		{"migrate", []schemaAt{ctl, schemaRan("project web", "project_web", "0001_init")}, planMigrate, 0,
+			"ariesd v0.3.0 runs 1 migration at its start: take a dump first\n  project web (schema project_web): 0002_b\n", ""},
+		{"newer", []schemaAt{ctl, schemaRan("project web", "project_web", "0001_init", "0002_b", "0003_c")}, planNewer, exitPlanNewer,
+			"", "ariesd: fix: " + newerFix + "\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			path := filepath.Join(t.TempDir(), "plan.json")
+			// A file there already is replaced, whatever its mode.
+			if err := os.WriteFile(path, []byte("stale"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			var out, errOut bytes.Buffer
+			err := printPlanOut(adminEnv{stdout: &out, stderr: &errOut}, planDoc("v0.3.0", carries, tt.schemas), path)
+			checkPlanExit(t, err, tt.code)
+			if out.String() != tt.stdout || !strings.HasSuffix(errOut.String(), tt.stderr) {
+				t.Errorf("stdout %q, stderr %q; want %q, a stderr ending %q", out.String(), errOut.String(), tt.stdout, tt.stderr)
+			}
+			fi, err := os.Stat(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if fi.Mode().Perm() != 0o600 {
+				t.Errorf("mode %v, want 0600", fi.Mode().Perm())
+			}
+			b, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var doc struct{ Plan, Fix string }
+			if err := json.Unmarshal(b, &doc); err != nil || doc.Plan != tt.plan || strings.Count(string(b), "\n") != 1 {
+				t.Errorf("file %q, %v; want one line with plan %q", b, err, tt.plan)
+			}
+			if (doc.Fix != "") != (tt.plan == planNewer) {
+				t.Errorf("fix %q with plan %q", doc.Fix, tt.plan)
+			}
+			if left, _ := filepath.Glob(filepath.Join(filepath.Dir(path), ".plan.json*")); len(left) > 0 {
+				t.Errorf("left %v", left)
+			}
+		})
+	}
+	t.Run("no directory", func(t *testing.T) {
+		t.Parallel()
+		path := filepath.Join(t.TempDir(), "gone", "plan.json")
+		err := printPlanOut(adminEnv{stdout: io.Discard, stderr: io.Discard}, planDoc("v0.3.0", carries, []schemaAt{ctl}), path)
+		if err == nil || !strings.Contains(err.Error(), "fix: ") {
+			t.Errorf("%v, want a refusal with a fix", err)
+		}
+		var code exitError
+		if errors.As(err, &code) {
+			t.Errorf("%v: a file not written is a failure, not a plan", err)
+		}
+	})
+}
+
 func TestMigrationsUsage(t *testing.T) {
 	t.Parallel()
 	for _, args := range [][]string{
@@ -115,6 +192,8 @@ func TestMigrationsUsage(t *testing.T) {
 		{"--dsn", "postgres://aries@/aries"},
 		{"--config", "/etc/aries/ariesd.yaml"},
 		{"--plan", "extra"},
+		{"--out", "plan.json"},
+		{"--plan", "--json", "--out", "plan.json"},
 	} {
 		err := migrationsCmd(t.Context(), adminEnv{stdout: io.Discard, stderr: io.Discard, getenv: func(string) string { return "" }}, args)
 		var ue usageError
@@ -233,6 +312,36 @@ func TestMigrationsPlanOneProject(t *testing.T) {
 	checkPlanExit(t, err, exitPlanMigrate)
 	if !strings.Contains(out.String(), "  project "+upgradeProject+" (schema "+d.Schema+"): ") {
 		t.Errorf("behind: %q", out.String())
+	}
+
+	// With --out, the same plan exits 0 and is in the file.
+	path := filepath.Join(t.TempDir(), "plan.json")
+	out.Reset()
+	err = migrationsCmd(t.Context(), env(&out, &errOut), []string{"--plan", "--config", cfg, "--out", path})
+	checkPlanExit(t, err, 0)
+	if b, rerr := os.ReadFile(path); rerr != nil || !strings.Contains(string(b), `"plan":"migrate"`) || !strings.Contains(out.String(), "take a dump first") {
+		t.Errorf("--out: %q, %v; stdout %q", b, rerr, out.String())
+	}
+}
+
+// TestMigrationsPlanUnreachableOut: with no database to read there is no
+// plan, so --out writes no file and the failure says why.
+func TestMigrationsPlanUnreachableOut(t *testing.T) {
+	t.Parallel()
+	dsn := "postgres://aries@/aries?host=" + filepath.Join(t.TempDir(), "no-postgres") + "&connect_timeout=2"
+	env := adminEnv{stdout: io.Discard, stderr: io.Discard, getenv: func(k string) string {
+		if k == server.EnvDSN {
+			return dsn
+		}
+		return ""
+	}}
+	path := filepath.Join(t.TempDir(), "plan.json")
+	err := migrationsCmd(t.Context(), env, []string{"--plan", "--out", path, "--config", probeConfig(t, "")})
+	if err == nil || !strings.Contains(err.Error(), "fix: check that Postgres is running") {
+		t.Errorf("%v, want the refusal with its fix", err)
+	}
+	if _, serr := os.Stat(path); !errors.Is(serr, os.ErrNotExist) {
+		t.Errorf("a file was written with no plan: %v", serr)
 	}
 }
 
