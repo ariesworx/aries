@@ -179,6 +179,7 @@ func TestInstallServerFirstProjectFile(t *testing.T) {
 	file := filepath.Join(dir, "first-project.aries.yaml")
 	env := []string{"PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH")}
 	funcs := []string{"install_new", "the_aries_yaml", "write_aries_yaml"}
+	legacy := "0"
 	runP384 := func(ssh, fpr, serve, fpr384 string) (int, string) {
 		t.Helper()
 		if err := os.WriteFile(fprFile, []byte(fpr), 0o600); err != nil {
@@ -188,7 +189,7 @@ func TestInstallServerFirstProjectFile(t *testing.T) {
 			t.Fatal(err)
 		}
 		return runHarness(t, dir, env, funcs,
-			"tmp='"+dir+"'\nfirst_project='"+file+"'\nssh_on="+ssh+"\nserve_p384="+serve+"\ndry=0\nport=''\nwrite_aries_yaml 6f1c2d3e-4a5b-4c6d-8e7f-0a1b2c3d4e5f\necho \"changes $changes\"\n")
+			"tmp='"+dir+"'\nfirst_project='"+file+"'\nssh_on="+ssh+"\nserve_p384="+serve+"\nlegacy="+legacy+"\ndry=0\nport=''\nwrite_aries_yaml 6f1c2d3e-4a5b-4c6d-8e7f-0a1b2c3d4e5f\necho \"changes $changes\"\n")
 	}
 	run := func(ssh, fpr string) (int, string) {
 		t.Helper()
@@ -234,6 +235,13 @@ func TestInstallServerFirstProjectFile(t *testing.T) {
 	code, out = run("1", fpr)
 	if got, _ := os.ReadFile(file); code != 0 || string(got) != want || !strings.Contains(out, "changes 1") { //nolint:gosec // the test's own file
 		t.Errorf("with SSH on = exit %d:\n%s\nthe file holds\n%s\nwant\n%s", code, out, got, want)
+	}
+	// Ed25519 alone under --legacy-signing: the file takes it, since this
+	// release's aries refuses it otherwise (docs/design/pqc.md §5.4).
+	legacy = "1"
+	code, out = run("1", fpr)
+	if got, _ := os.ReadFile(file); code != 0 || string(got) != want+"crypto:\n  legacy_signing: allow\n" { //nolint:gosec // the test's own file
+		t.Errorf("with Ed25519 alone under --legacy-signing = exit %d:\n%s\nthe file holds\n%s\nwant crypto: legacy_signing: allow after\n%s", code, out, got, want)
 	}
 	// With the P-384 host key served, both are pinned, P-384 first: this
 	// release's aries sees it, and an older one Ed25519.

@@ -761,9 +761,17 @@ configs:
 
       # ensure_client ID JSON makes the client ID from JSON on stdin.
       ensure_client() {
-        local id=$$1 body
+        local id=$$1 body cid
         body=$$(cat)
-        if [[ -n $$(id_of clients -q "clientId=$$id") ]]; then
+        cid=$$(id_of clients -q "clientId=$$id")
+        if [[ -n $$cid ]]; then
+          # A volume made before signs ID tokens ES256, which ariesd refuses by
+          # default (docs/design/pqc.md §5.4, PQ-5): move it to ES384, the key
+          # ensure_es384 makes.
+          if kc get "clients/$$cid" -r "$$realm" --fields attributes | grep -q '"id.token.signed.response.alg" *: *"ES256"'; then
+            kc update "clients/$$cid" -r "$$realm" -s 'attributes."id.token.signed.response.alg"=ES384' >/dev/null
+            log "the client $$id signs ID tokens ES384 in place of ES256"
+          fi
           return 0
         fi
         kc create clients -r "$$realm" -f - >/dev/null <<<"$$body"

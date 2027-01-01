@@ -158,6 +158,13 @@ type Settings struct {
 	// command-line flag sets it: an answer to one refusal must not be
 	// left in a file to answer the next.
 	AcceptClockBehind time.Time `yaml:"-"`
+	// LenientLegacy skips what crypto: legacy_signing refuses without
+	// allow, ACME and keys: accept: listing an Ed25519 or P-256 type, so
+	// that `ariesd upgrade --rollback` reads a config file it refuses to
+	// serve with (docs/design/pqc.md §5.4, P3 R2): that file is what an
+	// older release ran with, and the rollback is the way back to it.
+	// Only a command-line flag sets it.
+	LenientLegacy bool `yaml:"-"`
 	// Telemetry is what is Aries's own of the daemon's telemetry
 	// (design §16.3); where metrics are pushed is in the standard OTEL_*
 	// environment variables, not here.
@@ -524,7 +531,7 @@ func (s *Settings) resolveTransports() error {
 	case TLSModeACME:
 		// ACME's certificates are P-256, which autocert cannot be told
 		// otherwise (docs/design/pqc.md §5.4, PQ-9).
-		if !s.Crypto.AllowLegacySigning() {
+		if !s.Crypto.AllowLegacySigning() && !s.LenientLegacy {
 			return errors.New("https: tls: mode: acme is refused: its certificates are P-256, and NIST disallows signing with P-256 after 2027; fix: set mode: files with a P-384 or ML-DSA certificate of your own (docs/server.md, Moving off ACME), " +
 				"or set crypto: legacy_signing: allow, which keeps ACME until a release by " + proto.LegacySigningRemoval + " removes the setting")
 		}
@@ -754,6 +761,7 @@ func ResolveSettings(flags Settings, configPath string, getenv func(string) stri
 	}
 	out.AllowUnsafeAccount = flags.AllowUnsafeAccount
 	out.AcceptClockBehind = flags.AcceptClockBehind
+	out.LenientLegacy = flags.LenientLegacy
 	if err := out.resolveClock(file); err != nil {
 		return Settings{}, err
 	}
@@ -857,7 +865,7 @@ func ResolveSettings(flags Settings, configPath string, getenv func(string) stri
 	if err := out.resolveCoordinators(file.Coordinators); err != nil {
 		return Settings{}, err
 	}
-	if err := file.Keys.resolve(out.Crypto.AllowLegacySigning()); err != nil {
+	if err := file.Keys.resolve(out.Crypto.AllowLegacySigning() || out.LenientLegacy); err != nil {
 		return Settings{}, err
 	}
 	out.Keys = file.Keys

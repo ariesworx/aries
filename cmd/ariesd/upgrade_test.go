@@ -122,6 +122,23 @@ func (r *upgradeRig) exeHolds(t *testing.T) string {
 	return string(b)
 }
 
+// A config file this release refuses to serve with, without crypto:
+// legacy_signing: allow (ACME, an Ed25519 type in keys: accept:), is
+// refused by an upgrade but read by --rollback, the way back to the
+// release that ran with it (docs/design/pqc.md §5.4, P3 R2).
+func TestUpgradeRollbackReadsALegacyConfig(t *testing.T) {
+	t.Parallel()
+	const legacy = "transports: [https]\nhttps:\n  public_urls: [https://aries.example.com]\n  tls:\n    mode: acme\n    acme:\n      domains: [aries.example.com]\n" +
+		"keys:\n  accept: [ssh-ed25519]\n"
+	r := newRig(t, "v0.2.0", "v0.3.0", legacy)
+	if _, err := r.run(t); err == nil || !strings.Contains(err.Error(), "mode: acme is refused") {
+		t.Errorf("upgrade with a config of ACME = %v, want the refusal", err)
+	}
+	if _, err := r.run(t, "--rollback"); err == nil || !strings.Contains(err.Error(), "fix: nothing to roll back") {
+		t.Errorf("rollback with a config of ACME = %v; want it read, and nothing to roll back", err)
+	}
+}
+
 func TestUpgradeServerRestarts(t *testing.T) {
 	t.Parallel()
 	r := newRig(t, "v0.2.0", "v0.3.0", "systemd_unit: ariesd.service\n")

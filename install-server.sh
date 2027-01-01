@@ -428,6 +428,11 @@ esac
 if [ "$ssh_on" = 0 ] && [ -n "$host_key" ]; then
 	usage_die "--host-key is sshd's, and SSH is off" "leave it out, or give --enable-ssh"
 fi
+# aries refuses an Ed25519 host key by default (docs/design/pqc.md §5.4).
+if [ "$host_key" = ed25519 ] && [ "$legacy" = 0 ]; then
+	usage_die "--host-key ed25519 serves Ed25519 alone, which this release's aries refuses" \
+		"leave --host-key out, or give p384; or add --legacy-signing, which also writes crypto: legacy_signing: allow into the first project's .aries.yaml, until a release by 31 March 2027 removes it"
+fi
 if [ "$https_on" = 1 ] && [ -z "$url" ]; then
 	case $host in *:*)
 		usage_die "--host $host is an IPv6 address, which a URL needs in brackets" "give the server's URL with --url, such as https://[2001:db8::5]" ;;
@@ -935,7 +940,7 @@ decide_host_keys() {
 	if [ "$serve_p384" = 1 ]; then
 		ok "host keys: P-384 served beside Ed25519, and pinned first in .aries.yaml"
 	elif [ "$host_key" = ed25519 ]; then
-		note "host keys: Ed25519 alone (--host-key ed25519), which this release's aries refuses unless .aries.yaml sets crypto: legacy_signing: allow (docs/server.md, Adding a P-384 host key)"
+		note "host keys: Ed25519 alone (--host-key ed25519), which this release's aries takes only because .aries.yaml sets crypto: legacy_signing: allow (--legacy-signing), until a release by 31 March 2027 removes it (docs/server.md, Adding a P-384 host key)"
 	else
 		note "host keys left as they are: this server was set up before, and its clients may pin Ed25519 alone, which this release's aries refuses unless .aries.yaml sets crypto: legacy_signing: allow; to serve a P-384 key too, pin it first (docs/server.md, Adding a P-384 host key), then run this with --host-key p384"
 	fi
@@ -1326,7 +1331,7 @@ write_config() {
 					"set transports: $(the_transports) in $config, run systemctl restart ariesd, then run this again (docs/server.md, SSH on and off)" ;;
 			esac
 		fi
-		if [ "${legacy:-0}" = 1 ] && ! grep -q '^  legacy_signing: allow' "$config"; then
+		if [ "${legacy:-0}" = 1 ] && ! grep -Eq '^[[:space:]]+legacy_signing:[[:space:]]*allow[[:space:]]*$' "$config"; then
 			note "$config does not set crypto: legacy_signing: allow, which --legacy-signing asks for; this run leaves the config file as it is: add it there, then: systemctl restart ariesd"
 		fi
 		if [ "${_have:-[https]}" != "$(the_transports)" ]; then
@@ -1909,6 +1914,11 @@ the_aries_yaml() {
 		else
 			printf '  host_key: %s\n' "$_fpr"
 		fi
+	fi
+	# An Ed25519 host key pinned alone is refused by this release's aries
+	# unless the file takes it (docs/design/pqc.md §5.4).
+	if [ "$ssh_on" = 1 ] && [ -z "$_fpr384" ] && [ "${legacy:-0}" = 1 ]; then
+		printf 'crypto:\n  legacy_signing: allow\n'
 	fi
 }
 
