@@ -31,8 +31,12 @@ spec:
         {{- toYaml .Values.networkPolicy.from | nindent 8 }}
       {{- end }}
     {{- if and .Values.collector.enabled .Values.collector.prometheus.enabled }}
+    # By number: the port is the Collector's, a native sidecar, which is
+    # an init container, and a network plugin may resolve a named port
+    # among the pod's containers alone, so that the rule would match
+    # nothing.
     - ports:
-        - port: metrics
+        - port: {{ .Values.collector.prometheus.port }}
           protocol: TCP
       {{- /* No scrapers named admits any pod, as a rule with no from does. */}}
       {{- with .Values.collector.scrapers }}

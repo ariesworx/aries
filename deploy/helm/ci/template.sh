@@ -195,7 +195,9 @@ refused() {
 	refused collector-scraper-any 'collector.scrapers\[0\] selects a whole namespace' --set collector.enabled=true --set-json 'collector.scrapers=[{"namespaceSelector":{}}]'
 	# With the policy, the metrics port is admitted, to the scrapers alone.
 	if render collector-policy --set collector.enabled=true --set networkPolicy.enabled=true $pg --set collector.scrapers[0].namespaceSelector.matchLabels.name=monitoring; then
-		has collector-policy 'port: metrics'
+		# By number, not the sidecar's port name, which a plugin may not resolve.
+		has collector-policy 'port: 9090$'
+		hasnt collector-policy 'port: metrics'
 		has collector-policy 'name: monitoring'
 	fi
 }
