@@ -36,7 +36,7 @@ usage: install-server.sh --admin NAME --admin-key FILE [--host HOST]
                          [--trusted ADDRS] [--port PORT]
                          [--project NAME] [--prefix P] [--version vX.Y.Z] [--releases SOURCE]
                          [--dsn URL [--db-password-file FILE]]
-                         [--apparmor] [--dry-run]
+                         [--legacy-signing] [--apparmor] [--dry-run]
 
 Sets up an Aries server on Ubuntu 24.04 LTS or 26.04 LTS, as root,
 following docs/server.md: Postgres, its role and database for ariesd,
@@ -46,11 +46,14 @@ commits, and writes it to /etc/aries/first-project.aries.yaml.
 
   --admin NAME       the first server admin's principal name
   --admin-key FILE   that admin's SSH public key (a .pub file): it signs
-                     in over HTTPS, and over SSH when SSH is on
+                     in over HTTPS, and over SSH when SSH is on. P-384
+                     (ssh-keygen -t ecdsa -b 384) or RSA: Ed25519 and
+                     P-256 are refused without --legacy-signing
   --host HOST        the server's DNS name or address, for .aries.yaml
                      (default: this machine's hostname -f)
   --profile P        internet (the default): HTTPS with a certificate
-                     from ACME; private: HTTPS with the company CA's
+                     whose key is P-384 or ML-DSA (--cert, --key);
+                     private: HTTPS with the company CA's
                      certificate (--cert, --key) or behind a proxy;
                      airgapped: HTTPS with the site CA's certificate;
                      ssh-only: SSH alone, as servers were before HTTPS
@@ -66,7 +69,9 @@ commits, and writes it to /etc/aries/first-project.aries.yaml.
                      (default: https://HOST)
   --listen ADDR      the HTTPS listener's HOST:PORT (default :443, or
                      127.0.0.1:8443 behind a proxy)
-  --tls MODE         acme, files or proxy, in place of the profile's
+  --tls MODE         files or proxy, in place of the profile's; acme
+                     only with --legacy-signing, since its certificates
+                     are P-256 (docs/server.md, Moving off ACME)
   --cert FILE        files: the certificate chain, PEM, leaf first
   --key FILE         files: its private key, PEM, copied to a 0600 file
   --acme-email ADDR  acme: an address the ACME server may write to
@@ -101,6 +106,12 @@ commits, and writes it to /etc/aries/first-project.aries.yaml.
   --db-password-file FILE
                      the password of the role --dsn names, alone on one
                      line, which is copied to a 0600 file ariesd reads
+  --legacy-signing   take Ed25519 and P-256 signatures, which ariesd
+                     refuses by default: an --admin-key of those types,
+                     and --tls acme. Writes crypto: legacy_signing: allow
+                     into the config file, which a release by 31 March
+                     2027 removes, with this option (docs/server.md,
+                     Moving off Ed25519 and P-256)
   --apparmor         also confine ariesd with the AppArmor profiles
   --dry-run          print every action, and change nothing
   -h, --help         show this help
@@ -177,7 +188,7 @@ usage_die() { # message fix
 }
 have() { _have=$(command -v "$1" 2>&1) && [ -n "$_have" ]; }
 
-admin='' admin_key='' host='' port='' project=first prefix='' version='' dry=0 apparmor=0
+admin='' admin_key='' host='' port='' project=first prefix='' version='' dry=0 apparmor=0 legacy=0
 dsn_opt='' db_password_file=''
 profile=internet enable_ssh=0 disable_ssh=0 plan=0 url='' listen='' tls='' cert_opt='' key_opt='' acme_email='' acme_directory='' trusted=''
 host_key='' serve_p384=0 sshd_dir=/etc/ssh
@@ -192,7 +203,7 @@ while [ $# -gt 0 ]; do
 	--admin=* | --admin-key=* | --host=* | --port=* | --project=* | --prefix=* | --version=* | --releases=* | --dsn=* | --db-password-file=* | \
 		--profile=* | --url=* | --listen=* | --tls=* | --cert=* | --key=* | --acme-email=* | --acme-directory=* | --trusted=* | --host-key=*)
 		_opt=${1%%=*} _val=${1#*=} ;;
-	--apparmor | --dry-run | --enable-ssh | --disable-ssh | --plan) _opt=$1 ;;
+	--apparmor | --dry-run | --enable-ssh | --disable-ssh | --plan | --legacy-signing) _opt=$1 ;;
 	-h | --help) usage; exit 0 ;;
 	*) usage >&2; usage_die "unknown option $1" "run with -h for the options" ;;
 	esac
@@ -222,6 +233,7 @@ while [ $# -gt 0 ]; do
 	--enable-ssh) enable_ssh=1 ;;
 	--disable-ssh) disable_ssh=1 ;;
 	--plan) plan=1 ;;
+	--legacy-signing) legacy=1 ;;
 	esac
 	shift
 done
@@ -235,7 +247,7 @@ case $admin in ariesd | import | ariesd-upgrade | ariesd-status)
 esac
 [ -n "$admin_key" ] || usage_die "--admin-key is required" "--admin-key alice.pub, the admin's SSH public key"
 if [ ! -f "$admin_key" ] || [ ! -r "$admin_key" ]; then
-	usage_die "cannot read --admin-key $admin_key" "name the admin's public key file, such as id_ed25519.pub"
+	usage_die "cannot read --admin-key $admin_key" "name the admin's public key file, such as id_ecdsa.pub"
 fi
 if grep -q 'PRIVATE KEY' "$admin_key"; then
 	usage_die "--admin-key $admin_key is a private key, which this installer never uses" "name the public key, the file that ends in .pub"
@@ -247,8 +259,14 @@ case $admin_line in *'
 '*) usage_die "--admin-key $admin_key holds more than one key" "name a file with one public key" ;;
 esac
 printf '%s\n' "$admin_line" | grep -Eq '^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com) [A-Za-z0-9+/]+={0,3}( [A-Za-z0-9@._+=:-]*)?$' ||
-	usage_die "--admin-key $admin_key is not an SSH public key line" "name a file such as id_ed25519.pub: TYPE KEY [COMMENT], with a plain comment"
+	usage_die "--admin-key $admin_key is not an SSH public key line" "name a file such as id_ecdsa.pub: TYPE KEY [COMMENT], with a plain comment"
 admin_key_type=$(printf '%s\n' "$admin_line" | cut -d' ' -f1)
+# ariesd refuses Ed25519 and P-256 keys by default (docs/design/pqc.md
+# §5.4): an admin with one could not sign in.
+case $admin_key_type in ssh-ed25519 | ecdsa-sha2-nistp256)
+	[ "$legacy" = 1 ] || usage_die "--admin-key $admin_key is $admin_key_type, which ariesd refuses: NIST disallows signing with Ed25519 and P-256 after 2027" \
+		"make a P-384 key (ssh-keygen -t ecdsa -b 384) and name its .pub; or add --legacy-signing, which keeps such keys until a release by 31 March 2027 removes it" ;;
+esac
 admin_key_blob=$(printf '%s\n' "$admin_line" | cut -d' ' -f2)
 admin_key_comment=$(printf '%s\n' "$admin_line" | cut -s -d' ' -f3)
 if ! printf '%s\n' "$project" | grep -Eq '^[a-z0-9]+(-[a-z0-9]+)*$' || [ ${#project} -gt 64 ]; then
@@ -316,7 +334,7 @@ fi
 # TLS certificate comes from unless --tls says. SSH is on only with
 # --enable-ssh, or alone with ssh-only.
 case $profile in
-internet) ssh_on=$enable_ssh https_on=1 tls=${tls:-acme} ;;
+internet) ssh_on=$enable_ssh https_on=1 tls=${tls:-files} ;;
 private | airgapped) ssh_on=$enable_ssh https_on=1 tls=${tls:-files} ;;
 ssh-only) ssh_on=1 https_on=0 ;;
 *) usage_die "--profile $profile is not internet, private, airgapped or ssh-only" "see docs/server.md, Profiles" ;;
@@ -335,6 +353,12 @@ else
 	acme | files | proxy) ;;
 	*) usage_die "--tls $tls is not acme, files or proxy" "see docs/server.md, Certificates" ;;
 	esac
+	# ACME's certificates are P-256, which ariesd refuses by default
+	# (docs/design/pqc.md §5.4, PQ-9).
+	if [ "$tls" = acme ] && [ "$legacy" = 0 ]; then
+		usage_die "--tls acme is refused: ACME's certificates are P-256, and NIST disallows signing with P-256 after 2027" \
+			"give --cert and --key of a certificate whose key is P-384 or ML-DSA, in files mode (docs/server.md, Moving off ACME); or add --legacy-signing, which keeps ACME until a release by 31 March 2027 removes it"
+	fi
 	if [ "$tls" != files ] && [ -n "$cert_opt$key_opt" ]; then
 		usage_die "--cert and --key are for --tls files, and TLS is $tls here" "leave them out, or give --tls files"
 	fi
@@ -351,7 +375,7 @@ else
 	case $tls in
 	files)
 		if [ -z "$cert_opt" ] || [ -z "$key_opt" ]; then
-			usage_die "--tls files needs --cert and --key" "give the certificate chain and its key, in PEM, from the company's or the site's CA"
+			usage_die "--tls files needs --cert and --key" "give the certificate chain and its key, in PEM, whose key is P-384 or ML-DSA, from the company's or the site's CA (docs/server.md, Moving off ACME)"
 		fi
 		for _f in "$cert_opt" "$key_opt"; do
 			if [ ! -f "$_f" ] || [ ! -r "$_f" ]; then
@@ -453,6 +477,7 @@ print_plan() {
 	if [ "$https_on" = 1 ]; then
 		say "https: $(the_url), listening on $listen, TLS by $tls"
 	fi
+	[ "${legacy:-0}" = 0 ] || say "crypto: legacy_signing: allow, warned: the setting goes in a release by 31 March 2027"
 	say "writes:"
 	say "  /etc/aries/ariesd.yaml"
 	say "  $first_project"
@@ -910,9 +935,9 @@ decide_host_keys() {
 	if [ "$serve_p384" = 1 ]; then
 		ok "host keys: P-384 served beside Ed25519, and pinned first in .aries.yaml"
 	elif [ "$host_key" = ed25519 ]; then
-		ok "host keys: Ed25519 alone (--host-key ed25519)"
+		note "host keys: Ed25519 alone (--host-key ed25519), which this release's aries refuses unless .aries.yaml sets crypto: legacy_signing: allow (docs/server.md, Adding a P-384 host key)"
 	else
-		note "host keys left as they are: this server was set up before, and its clients may pin Ed25519 alone; to serve a P-384 key too, pin it first (docs/server.md, Adding a P-384 host key), then run this with --host-key p384"
+		note "host keys left as they are: this server was set up before, and its clients may pin Ed25519 alone, which this release's aries refuses unless .aries.yaml sets crypto: legacy_signing: allow; to serve a P-384 key too, pin it first (docs/server.md, Adding a P-384 host key), then run this with --host-key p384"
 	fi
 }
 
@@ -1225,6 +1250,7 @@ the_config() {
 		"$admin" "$control_schema" "$(the_transports)"
 	[ -z "$releases" ] || printf 'releases: %s\n' "$releases"
 	[ "$https_on" = 0 ] || the_https
+	[ "${legacy:-0}" = 0 ] || printf 'crypto:\n  legacy_signing: allow\n'
 }
 
 # the_pgpass prints the password file of --db-password-file, as Postgres
@@ -1300,6 +1326,9 @@ write_config() {
 					"set transports: $(the_transports) in $config, run systemctl restart ariesd, then run this again (docs/server.md, SSH on and off)" ;;
 			esac
 		fi
+		if [ "${legacy:-0}" = 1 ] && ! grep -q '^  legacy_signing: allow' "$config"; then
+			note "$config does not set crypto: legacy_signing: allow, which --legacy-signing asks for; this run leaves the config file as it is: add it there, then: systemctl restart ariesd"
+		fi
 		if [ "${_have:-[https]}" != "$(the_transports)" ]; then
 			note "$config has transports: ${_have:-[https], its default}, and these options serve $(the_transports); this run sets up what they need, and leaves the config file as it is"
 			note "to serve them, set transports: $(the_transports) in $config, then: systemctl restart ariesd"
@@ -1320,6 +1349,7 @@ write_config() {
 			pending=
 			note "project $_project"
 		fi
+		[ "${legacy:-0}" = 0 ] || note "warning: crypto: legacy_signing: allow takes Ed25519 and P-256 signatures until a release by 31 March 2027 removes it, and --legacy-signing with it (docs/server.md, Moving off Ed25519 and P-256)"
 	fi
 	check_connection
 }

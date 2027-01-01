@@ -936,6 +936,16 @@ plan (31 December 2026):
   P-256. No inbox notice to the holders of refused keys (decided): the
   key proof's refusal, `aries doctor` and `aries admin status` tell
   them.
+- **The installer** (the maintainer's choice, 1 January 2027): the
+  `internet` profile serves files mode by default and needs `--cert`
+  and `--key`; `--tls acme`, and an Ed25519 or P-256 `--admin-key`, are
+  refused before anything is written, `--dry-run` included, unless
+  `--legacy-signing` is given, which writes `crypto: legacy_signing:
+  allow` into a new config file and warns of its removal. Its host key
+  notes say that this release's `aries` refuses an Ed25519 host key
+  pinned alone.
+- **R3** (ar-by75g25f) removes `crypto: legacy_signing`, at both ends,
+  and the installer's `--legacy-signing` with it.
 - **PQ-8**: `internal/jose` has no ML-DSA yet, so ML-DSA-65 in DPoP,
   with `dpop.MaxProof` raised to at least 12 KiB, is ar-eyqkoze3.
 - **Fixtures** move to P-384 rather than set the switch, except the
@@ -971,7 +981,9 @@ that sign ES256 sign RS256 or ES384; and expect each person whose
 sign-in holds a P-256 key to run `aries login` again. Or set
 `crypto: legacy_signing: allow` first, in ariesd's config and where a
 host key is Ed25519 in `.aries.yaml`, and do those before 31 March
-2027.
+2027. The installer's `internet` profile now needs `--cert` and `--key`
+of a P-384 or ML-DSA certificate; `--legacy-signing` takes ACME and an
+Ed25519 or P-256 admin key until R3 removes it.
 
 ### 5.5 P4: post-quantum signatures
 

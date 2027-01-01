@@ -88,16 +88,18 @@ does the steps of this section, and those of [Opt in](#opt-in),
 [Keys from the store](#keys-from-the-store), on a fresh Ubuntu 24.04 LTS
 or 26.04 LTS machine. It sets up a server of [many projects](#serving-many-projects)
 from the start: admins add people and projects with `aries admin`, from
-anywhere. By default it serves HTTPS alone, with a certificate from
-Let's Encrypt, and no SSH ([Profiles](#profiles)). Copy the first
-admin's public key to the machine, read the script, and run it as root,
-first with `--plan` and `--dry-run`:
+anywhere. By default it serves HTTPS alone, with a certificate of
+yours whose key is P-384 or ML-DSA ([Moving off ACME](#moving-off-acme)
+says how to make one), and no SSH ([Profiles](#profiles)). Copy the
+first admin's public key, a P-384 one (`ssh-keygen -t ecdsa -b 384`),
+and the certificate's files to the machine, read the script, and run it
+as root, first with `--plan` and `--dry-run`:
 
 ```sh
 curl -fsSLO https://raw.githubusercontent.com/ariesworx/aries/main/install-server.sh
-sudo sh install-server.sh --admin alice --admin-key alice.pub --host aries.example.com --plan
-sudo sh install-server.sh --admin alice --admin-key alice.pub --host aries.example.com --dry-run
-sudo sh install-server.sh --admin alice --admin-key alice.pub --host aries.example.com
+sudo sh install-server.sh --admin alice --admin-key alice.pub --host aries.example.com --cert cert.pem --key key.pem --plan
+sudo sh install-server.sh --admin alice --admin-key alice.pub --host aries.example.com --cert cert.pem --key key.pem --dry-run
+sudo sh install-server.sh --admin alice --admin-key alice.pub --host aries.example.com --cert cert.pem --key key.pem
 ```
 
 It prints each step as it goes, each thing it finds already done, and
@@ -117,19 +119,20 @@ says how to change that key later without refusing every client.
 | Option | Does |
 |---|---|
 | `--admin NAME` | The first server admin: named under `admins:`, and given its key in the control store |
-| `--admin-key FILE` | That admin's public key, a `.pub` file. It signs in over HTTPS ([How aries signs in over HTTPS](#how-aries-signs-in-over-https)), and over SSH when SSH is on |
-| `--host HOST` | The server's DNS name or address, for the URL and `.aries.yaml`, and the name ACME gets a certificate for. Default `hostname -f` |
+| `--admin-key FILE` | That admin's public key, a `.pub` file. It signs in over HTTPS ([How aries signs in over HTTPS](#how-aries-signs-in-over-https)), and over SSH when SSH is on. P-384 (`ssh-keygen -t ecdsa -b 384`) or RSA: an Ed25519 or P-256 key is refused, since ariesd refuses it, unless `--legacy-signing` is given ([Moving off Ed25519 and P-256](#moving-off-ed25519-and-p-256)) |
+| `--host HOST` | The server's DNS name or address, for the URL and `.aries.yaml`, and, with `--tls acme`, the name ACME gets a certificate for. Default `hostname -f` |
 | `--profile P` | `internet`, the default, `private`, `airgapped` or `ssh-only` ([Profiles](#profiles)) |
 | `--enable-ssh` | Serve SSH beside HTTPS ([SSH on and off](#ssh-on-and-off)) |
 | `--disable-ssh` | Turn SSH off on a server that served it: remove every SSH path an earlier run set up ([SSH on and off](#ssh-on-and-off)). Set `transports:` without `ssh`, and restart ariesd, first |
 | `--url URL` | The `https://` URL clients use, `server.url` and `public_urls:`. Default `https://HOST`, with the port when clients reach the listener on another than 443 |
 | `--listen ADDR` | The listener's `HOST:PORT`. Default `:443`, or `127.0.0.1:8443` behind a proxy |
-| `--tls MODE` | `acme`, `files` or `proxy`, in place of the profile's ([Certificates](#certificates)) |
-| `--cert FILE`, `--key FILE` | With `files`: the certificate chain and its key, in PEM. Copied to `/etc/aries/tls/cert.pem` and `/etc/aries/tls/key.pem`, the key mode 0600 and never shown |
+| `--tls MODE` | `files` or `proxy`, in place of the profile's ([Certificates](#certificates)); `acme` only with `--legacy-signing`, since its certificates are P-256 ([Moving off ACME](#moving-off-acme)) |
+| `--cert FILE`, `--key FILE` | With `files`: the certificate chain and its key, in PEM, the key P-384 or ML-DSA. Copied to `/etc/aries/tls/cert.pem` and `/etc/aries/tls/key.pem`, the key mode 0600 and never shown |
 | `--acme-email ADDR`, `--acme-directory URL` | With `acme`: an address the ACME server may write to, and an internal ACME server's directory URL in place of Let's Encrypt's |
 | `--trusted ADDRS` | With `proxy`: the proxy's addresses or networks, comma-separated, which alone may connect. Default `127.0.0.1` |
 | `--port PORT` | With SSH on: sshd's port, for `.aries.yaml`, if not 22 |
 | `--host-key TYPE` | With SSH on: `p384` or `ed25519`. By default, a run on a machine it sets up first makes a P-384 host key, serves it beside the default keys there are (`/etc/ssh/sshd_config.d/00-aries-hostkeys.conf`) and pins it and Ed25519 in `.aries.yaml`, P-384 first; a run on a server it set up before, SSH on then or not, leaves its host keys as they are. `p384` serves it there, once it is pinned; `ed25519` serves Ed25519 alone ([Adding a P-384 host key](#adding-a-p-384-host-key)) |
+| `--legacy-signing` | Take what ariesd refuses by default, Ed25519 and P-256 signatures: an `--admin-key` of those types, and `--tls acme`. Writes `crypto: legacy_signing: allow` into a new config file, and warns that a release by 31 March 2027 removes it, and this option with it; on a server set up before, it says to add the setting by hand ([Moving off Ed25519 and P-256](#moving-off-ed25519-and-p-256)) |
 | `--plan` | Print what the options serve and which files the run would write, and stop: before it checks the machine, so it runs anywhere |
 | `--project NAME` | The name the first project is adopted under (`control init --name`). Default `first` |
 | `--prefix P` | What the first project's issue ids start with, written to the config file as `prefix:`. Default `ar`. An adopted project keeps its prefix: a rerun with another stops, and changes nothing |
@@ -203,8 +206,9 @@ Its steps, and the sections of this guide each one follows:
   them. It forwards `ARIES_RELEASES` (or `--releases`) to `install.sh`.
   Postgres comes from `apt.postgresql.org`, whose key is checked against
   the fingerprint the installer holds, which a test keeps equal to CI's.
-- **What it leaves to you:** a DNS name that leads to the machine, for
-  ACME; the proxy, behind one ([Behind a proxy](#behind-a-proxy)); the
+- **What it leaves to you:** a P-384 or ML-DSA certificate for files
+  mode, or, with `--tls acme --legacy-signing`, a DNS name that leads to
+  the machine; the proxy, behind one ([Behind a proxy](#behind-a-proxy)); the
   firewall beyond the HTTPS port it opens in an active `ufw`; with SSH,
   `ufw limit 22/tcp` (step 6), `PasswordAuthentication no` and, on
   26.04, `PerSourcePenaltyExemptList`,
@@ -909,7 +913,7 @@ https:
   listen: ":443"
   public_urls: [https://aries.example.com]
   tls:
-    mode: acme                      # acme, files or proxy
+    mode: files                     # files, proxy, or acme under crypto: legacy_signing: allow
     min_version: "1.3"              # the default; "1.2" only under any
     key_exchange: hybrid            # the default; any, the opt-out; not in mode proxy
     acme:
@@ -1713,14 +1717,13 @@ is a set of defaults, not a different build.
 
 | Profile | Transports | TLS | For |
 |---|---|---|---|
-| `internet`, the default | `[https]` | `acme`, on `:443`, for `--host`'s DNS name | A team on any network: the server's port 443 must reach it, and the ACME server must reach port 443 |
+| `internet`, the default | `[https]` | `files` (`--cert`, `--key`), on `:443`, a certificate whose key is P-384 or ML-DSA; `acme` only with `--legacy-signing` ([Moving off ACME](#moving-off-acme)) | A team on any network: the server's port 443 must reach it |
 | `private` | `[https]` | `files` (`--cert`, `--key`, the company CA's), or `proxy` (`--tls proxy`, `--trusted`) | A company network or VPN |
-| `airgapped` | `[https]` | `files`, the site CA's; or `acme` with an internal ACME server (`--acme-directory`), never Let's Encrypt | A site with no route out |
+| `airgapped` | `[https]` | `files`, the site CA's; or, with `--legacy-signing`, `acme` with an internal ACME server (`--acme-directory`), never Let's Encrypt | A site with no route out |
 | `ssh-only` | `[ssh]` | none | The servers of before HTTPS, IAP, a site that allows only SSH |
 
-`--enable-ssh` adds SSH to any of the first three. Nothing in
-`internet` reaches outside but the ACME server; nothing in `private` or
-`airgapped` does, unless its `--acme-directory` is outside.
+`--enable-ssh` adds SSH to any of the first three. Nothing in a
+profile reaches outside, but an ACME server under `--legacy-signing`.
 
 ### SSH on and off
 

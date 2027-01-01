@@ -21,7 +21,7 @@ hand. Read references/remote.md first.
 | Resources | `nproc`, `free -m`, `df -h / /var/lib` | 2 GB of memory or more, room for the data | docs/server.md#sizing-postgres |
 | No Postgres in the way | `pg_lsclusters` (absent on a fresh machine is fine) | None, or one cluster of 16 or newer, which the installer uses as it is | docs/server.md#1-install-postgres |
 | The clock | `timedatectl` | `System clock synchronized: yes` | docs/server.md#keep-the-clock-synchronized |
-| DNS | `getent hosts aries.example.com` on the workstation; `hostname -f` on the server | The name clients will use resolves to this machine; with ACME, the ACME server must reach its port 443 too | docs/server.md#certificates |
+| DNS | `getent hosts aries.example.com` on the workstation; `hostname -f` on the server | The name clients will use resolves to this machine; with ACME, under `--legacy-signing`, the ACME server must reach its port 443 too | docs/server.md#certificates |
 | Ports | `ss -ltn` | Nothing on the HTTPS listener's port (443 by default), and nothing else of Aries's yet; sshd on your own port, for your path in | docs/server.md#the-https-listener |
 | Not set up some other way | `test -e /etc/aries/ariesd.yaml; echo $?`, `command -v ariesd` | Nothing, on a fresh machine | docs/server.md#with-the-installer ("It refuses") |
 | AppArmor, if wanted | `test -d /sys/kernel/security/apparmor && command -v apparmor_parser aa-exec` | Both | docs/server.md#confine-ariesd-with-apparmor |
@@ -42,7 +42,8 @@ Agree each with the operator, and write them into the record:
 | `--enable-ssh` | Only if the team reaches the server over SSH, IAP included (docs/server.md#ssh-on-and-off) |
 | `--disable-ssh` | Only to turn SSH off on a server that served it, once `transports:` no longer names `ssh` and ariesd was restarted (docs/server.md#ssh-on-and-off) |
 | `--url URL`, `--listen ADDR` | Only where clients use another URL than `https://HOST`, or the listener another port than 443 |
-| `--tls MODE` | `acme`, `files` or `proxy`, in place of the profile's (docs/server.md#certificates) |
+| `--tls MODE` | `files` or `proxy`, in place of the profile's; `acme` only with `--legacy-signing`, its certificates being P-256 (docs/server.md#certificates) |
+| `--legacy-signing` | Takes an Ed25519 or P-256 `--admin-key` and `--tls acme`, and writes `crypto: legacy_signing: allow`, which a release by 31 March 2027 removes (docs/server.md#moving-off-ed25519-and-p-256) |
 | `--cert FILE`, `--key FILE` | With `files`: the certificate and its key, files on the server the operator put there. The key is a secret: you never read, copy or print it; the installer copies it to a 0600 file and never shows it |
 | `--acme-email ADDR`, `--acme-directory URL` | With `acme`: an address the ACME server may write to; an internal ACME server, on a site with no route out |
 | `--trusted ADDRS` | With `proxy`: the proxy's addresses (docs/server.md#behind-a-proxy) |

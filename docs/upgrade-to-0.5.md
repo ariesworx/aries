@@ -223,7 +223,7 @@ does the whole setup, for many projects
 
 ```sh
 curl -fsSLO https://raw.githubusercontent.com/ariesworx/aries/main/install-server.sh
-sudo sh install-server.sh --admin alice --admin-key alice.pub --host aries.example.com --dry-run
+sudo sh install-server.sh --admin alice --admin-key alice.pub --host aries.example.com --cert cert.pem --key key.pem --dry-run
 ```
 
 Drop `--dry-run` to set it up. Choose a profile with `--profile`

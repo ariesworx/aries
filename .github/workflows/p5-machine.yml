@@ -83,16 +83,16 @@ jobs:
           set -euo pipefail
           mkdir -p "$WORK/tls" "$WORK/keys"
           cd "$WORK/tls"
-          openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 2 \
+          openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:secp384r1 -nodes -days 2 \
             -keyout ca.key -out ca.pem -subj /CN=p5-throwaway-ca \
             -addext basicConstraints=critical,CA:TRUE -addext keyUsage=critical,keyCertSign
-          openssl req -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes \
+          openssl req -newkey ec -pkeyopt ec_paramgen_curve:secp384r1 -nodes \
             -keyout key.pem -out leaf.csr -subj /CN=localhost
           printf 'subjectAltName=DNS:localhost,IP:127.0.0.1\nextendedKeyUsage=serverAuth\n' >ext.cnf
           openssl x509 -req -in leaf.csr -CA ca.pem -CAkey ca.key -CAcreateserial -days 2 \
             -extfile ext.cnf -out cert.pem
           openssl verify -CAfile ca.pem cert.pem
-          ssh-keygen -q -t ed25519 -N '' -C alice -f "$WORK/keys/alice"
+          ssh-keygen -q -t ecdsa -b 384 -N '' -C alice -f "$WORK/keys/alice"
       - name: install-server.sh, as root
         run: |
           set -euo pipefail

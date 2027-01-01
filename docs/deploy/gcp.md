@@ -136,8 +136,14 @@ With example names: the project `example-project`, the zone
    says, first with `--plan` and `--dry-run`:
 
    ```sh
-   sudo sh install-server.sh --admin alice --admin-key alice.pub --host aries.example.com --acme-email ops@example.com --apparmor
+   sudo sh install-server.sh --admin alice --admin-key alice.pub --host aries.example.com --tls acme --legacy-signing --acme-email ops@example.com --apparmor
    ```
+
+   ACME's certificates are P-256, which ariesd refuses by default, so
+   `--tls acme` needs `--legacy-signing`, which a release by 31 March
+   2027 removes. Before then, move to files mode with a P-384
+   certificate ([Moving off ACME](../server.md#moving-off-acme)), or
+   give it from the start with `--cert` and `--key` in place of both.
 
    `--host` is needed: `hostname -f` on the VM is its internal name. The
    installer leaves the firewall beyond an active `ufw` to you, and

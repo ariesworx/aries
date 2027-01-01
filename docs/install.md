@@ -84,13 +84,14 @@ whole server, `ariesd` included, as root:
 
 ```sh
 curl -fsSLO https://raw.githubusercontent.com/ariesworx/aries/main/install-server.sh
-sudo sh install-server.sh --admin alice --admin-key alice.pub --host aries.example.com --dry-run
+sudo sh install-server.sh --admin alice --admin-key alice.pub --host aries.example.com --cert cert.pem --key key.pem --dry-run
 ```
 
 It installs `ariesd` and `aries` with `install.sh`, so they are checked
 the same way, and reads `ARIES_RELEASES` or `--releases` for a mirror.
-By default the server serves HTTPS alone, with a certificate from
-Let's Encrypt for `--host`, and no SSH; `--profile` chooses another
+By default the server serves HTTPS alone, with a certificate of yours
+whose key is P-384 or ML-DSA (`--cert`, `--key`; [Moving off
+ACME](server.md#moving-off-acme)), and no SSH; `--profile` chooses another
 setup (a company's or a site's CA, a proxy, a site with no route out,
 or SSH alone), `--enable-ssh` adds SSH, and `--plan` prints what a
 choice serves and writes ([Profiles](server.md#profiles)).
