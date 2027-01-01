@@ -210,7 +210,8 @@ The install refuses proxy mode without `tls.proxy.trusted`,
 `networkPolicy.proxyFrom` or `networkPolicy.postgres.to`, naming each;
 a `proxyFrom` peer that selects a whole namespace, the whole cluster or
 every address (a selector with no `matchLabels` or `matchExpressions`,
-or an `ipBlock` of `/0`), since the policy would then admit everyone; a
+or an `ipBlock` wider than `/8` for IPv4 or `/16` for IPv6), since the
+policy would then admit everyone; a
 `service.type` other than `ClusterIP`, which would publish plain HTTP
 outside the cluster; `podLabels` that change the labels the policy
 selects ariesd by; and a selector label or annotation whose value is not
