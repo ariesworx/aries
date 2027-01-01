@@ -57,8 +57,9 @@ its size and region, and the guide's cost figure where it has one
 
 ## The host key
 
-Every `.aries.yaml` pins sshd's ED25519 host key, and `aries` trusts
-none on first use (docs/cli.md#the-host-key-is-pinned). Get the
+Every `.aries.yaml` pins sshd's host key, P-384, and `aries` trusts
+none on first use and refuses an Ed25519 or P-256 one unless
+`crypto: legacy_signing: allow` is set (docs/cli.md#the-host-key-is-pinned). Get the
 fingerprint from the provider, not across the network: the serial
 console's output, or a guest attribute written at boot
 (docs/deploy/enterprise.md#build-it, step 5). The operator checks it

@@ -68,8 +68,11 @@ that serves SSH, by its host and host key
 ([Connect a repository](cli.md#connect-a-repository)). Either way it
 signs in with the SSH key `ssh` would
 use: a default file in `~/.ssh` (`%USERPROFILE%\.ssh` on Windows), such
-as `id_ed25519`, and then the keys in ssh-agent. Send the admin that
-key's `.pub`, then run `aries whoami` in the repository: it prints your
+as `id_ecdsa`, and then the keys in ssh-agent. The server refuses
+Ed25519 and P-256 keys by default, so make a P-384 key if you have
+none, `ssh-keygen -t ecdsa -b 384`
+([Moving off Ed25519 and P-256](server.md#moving-off-ed25519-and-p-256)).
+Send the admin that key's `.pub`, then run `aries whoami` in the repository: it prints your
 principal and which key signed in. To sign in with another key, set
 `ARIES_KEY_FILE` to the file's path
 ([Your key is your identity](cli.md#your-key-is-your-identity)).
