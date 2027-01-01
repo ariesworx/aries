@@ -117,7 +117,7 @@ func TestKeyStillInTheFile(t *testing.T) {
 	// The connection came in by the store's line: nothing is counted as
 	// let in by the other file.
 	got := dana.ok("admin", "key", "list", "bob")
-	if !strings.Contains(got, "  ALSO IN\n"+fp+"  ssh-ed25519  bob@example.com  dana  ") || !strings.HasSuffix(got, "  authorized_keys\n"+mark) {
+	if !strings.Contains(got, "  ALSO IN\n"+fp+"  ecdsa-sha2-nistp384  bob@example.com  dana  ") || !strings.HasSuffix(got, "  authorized_keys\n"+mark) {
 		t.Errorf("key list of a key also in authorized_keys, with a connection the store's line let in:\n%s\nwant the key marked, what the mark means, and no connection counted as by hand", got)
 	}
 	ks := decode[proto.KeysResult](t, dana.ok("admin", "key", "list", "bob", "--json"))

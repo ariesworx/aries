@@ -3,8 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/ed25519"
-	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
@@ -114,15 +112,16 @@ func TestRunDaemonLeaksNoSecret(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	seed := sha256.Sum256([]byte("dana-1"))
-	priv := ed25519.NewKeyFromSeed(seed[:])
+	priv, err := seedKey("dana-1").Bytes()
+	if err != nil {
+		t.Fatal(err)
+	}
 	secrets := map[string]string{
 		"the DSN's password":         password,
 		"the collector's credential": credential,
 		"the stand-in key":           strings.TrimSpace(string(standIn)),
 		"dana's key, in hex":         hex.EncodeToString(priv),
 		"dana's key, in base64":      base64.StdEncoding.EncodeToString(priv),
-		"dana's key's seed, in hex":  hex.EncodeToString(seed[:]),
 	}
 	for i, line := range strings.Split(string(tlsKey), "\n") {
 		if len(line) >= 16 && !strings.HasPrefix(line, "-----") {

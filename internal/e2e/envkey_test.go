@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"golang.org/x/crypto/ssh"
+
 	"github.com/ariesworx/aries/internal/cli"
 	"github.com/ariesworx/aries/internal/client"
 	"github.com/ariesworx/aries/internal/offline"
@@ -45,7 +47,7 @@ func TestPrivateKeyVariable(t *testing.T) {
 					Key       client.KeyInfo `json:"key"`
 				}
 				doc := decode[whoamiDoc](t, alice.ok("whoami", "--json"))
-				if doc.Principal != "alice-agent" || doc.Key != (client.KeyInfo{Fingerprint: agent.fingerprint(), Source: "env", By: client.EnvPrivateKey}) {
+				if doc.Principal != "alice-agent" || doc.Key != (client.KeyInfo{Fingerprint: agent.fingerprint(), Source: "env", By: client.EnvPrivateKey, Type: ssh.KeyAlgoECDSA384}) {
 					t.Errorf("aries whoami --json with the key's %s = %+v", form, doc)
 				}
 				if got := alice.ok("prime"); !strings.Contains(got, "signed in with key "+agent.fingerprint()+" from "+client.EnvPrivateKey+"\n") {

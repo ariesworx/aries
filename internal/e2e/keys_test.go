@@ -107,14 +107,11 @@ func TestKeysFromTheStore(t *testing.T) {
 	// Added again from standard input, it works again; a disabled
 	// principal's key is not served, and an enabled one's is.
 	dana.stdin = readFile(t, bob.pub())
-	// An Ed25519 key is taken with the warning that R2 refuses it by
-	// default (docs/server.md, Moving off Ed25519 and P-256).
+	// A P-384 key, the type the server takes by default, with no
+	// warning (docs/server.md, Moving off Ed25519 and P-256).
 	got := decode[proto.KeyResult](t, dana.ok("admin", "key", "add", "bob", "-", "--json"))
-	warning := got.Warning
-	got.Warning = ""
-	if got != (proto.KeyResult{Fingerprint: fp, Principal: "bob", Type: "ssh-ed25519", Comment: "someone@example.com", Change: "added"}) ||
-		!strings.Contains(warning, "refused by default from the next release") {
-		t.Errorf("key add from standard input --json: %+v, warning %q", got, warning)
+	if got != (proto.KeyResult{Fingerprint: fp, Principal: "bob", Type: ssh.KeyAlgoECDSA384, Comment: "someone@example.com", Change: "added"}) {
+		t.Errorf("key add from standard input --json: %+v", got)
 	}
 	bob.ok("list")
 	bw = bob.watch()
@@ -286,7 +283,7 @@ func TestKeyExpires(t *testing.T) {
 
 	fp := bob.fingerprint()
 	got := dana.ok("admin", "key", "add", "bob", bob.pub(), "--expires", "2h")
-	end, ok := strings.CutPrefix(got, "key "+fp+" (ssh-ed25519, someone@example.com) added to bob, ending ")
+	end, ok := strings.CutPrefix(got, "key "+fp+" (ecdsa-sha2-nistp384, someone@example.com) added to bob, ending ")
 	at, err := time.Parse("2006-01-02 15:04:05 UTC\n", end)
 	if !ok || err != nil || at.Before(time.Now().Add(time.Hour)) || at.After(time.Now().Add(3*time.Hour)) {
 		t.Fatalf("key add --expires 2h: %q; want the key added, ending two hours from now", got)
@@ -352,10 +349,10 @@ func TestAdminKeyCommands(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := alice.ok("admin", "key", "add", "bob", rel); got != "key "+phone.fingerprint()+" (ssh-ed25519, someone@example.com) added to bob\n" {
+	if got := alice.ok("admin", "key", "add", "bob", rel); got != "key "+phone.fingerprint()+" (ecdsa-sha2-nistp384, someone@example.com) added to bob\n" {
 		t.Errorf("key add from a relative path: %q", got)
 	}
-	if got := dana.ok("admin", "key", "add", "bob", phone.pub()); got != "bob already has key "+phone.fingerprint()+" (ssh-ed25519, someone@example.com)\n" {
+	if got := dana.ok("admin", "key", "add", "bob", phone.pub()); got != "bob already has key "+phone.fingerprint()+" (ecdsa-sha2-nistp384, someone@example.com)\n" {
 		t.Errorf("key add of a key bob has: %q", got)
 	}
 	if got := decode[proto.KeyResult](t, dana.ok("--json", "admin", "key", "add", "bob", phone.pub())); got.Change != "unchanged" || got.Fingerprint != phone.fingerprint() {
@@ -370,7 +367,7 @@ func TestAdminKeyCommands(t *testing.T) {
 	}{{"a server admin", dana}, {"an admin with reach", alice}, {"bob himself", bob}} {
 		out := tc.u.ok("admin", "key", "list", "bob")
 		for _, want := range []string{"keys of bob\n", "FINGERPRINT", "TYPE", "ADDED BY",
-			laptop.fingerprint() + "  ssh-ed25519  someone@example.com  alice", phone.fingerprint() + "  ssh-ed25519  someone@example.com  alice"} {
+			laptop.fingerprint() + "  ecdsa-sha2-nistp384  someone@example.com  alice", phone.fingerprint() + "  ecdsa-sha2-nistp384  someone@example.com  alice"} {
 			if !strings.Contains(out, want) {
 				t.Errorf("key list bob for %s lacks %q:\n%s", tc.who, want, out)
 			}
@@ -467,7 +464,7 @@ func TestAdminKeyCommands(t *testing.T) {
 		t.Errorf("key remove: %q", got)
 	}
 	if got := decode[proto.KeyResult](t, dana.ok("admin", "key", "remove", phone.fingerprint(), "--json")); got !=
-		(proto.KeyResult{Fingerprint: phone.fingerprint(), Principal: "bob", Type: "ssh-ed25519", Comment: "someone@example.com"}) {
+		(proto.KeyResult{Fingerprint: phone.fingerprint(), Principal: "bob", Type: ssh.KeyAlgoECDSA384, Comment: "someone@example.com"}) {
 		t.Errorf("key remove --json: %+v", got)
 	}
 	// Another server admin changes a server admin's keys.
