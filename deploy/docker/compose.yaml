@@ -1,6 +1,6 @@
 # A local Aries test server, for testing only: docs/deploy/docker.md.
 #
-#   ARIES_KEYS="alice $(cat ~/.ssh/id_ed25519.pub)" docker compose -f deploy/docker/compose.yaml up -d --build
+#   ARIES_KEYS="alice $(cat ~/.ssh/id_ecdsa.pub)" docker compose -f deploy/docker/compose.yaml up -d --build
 #
 # Two containers: `aries`, which runs ariesd, and sshd with SSH on, and `postgres`,
 # the official Postgres image, which ariesd reaches over the compose

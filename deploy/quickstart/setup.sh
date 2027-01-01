@@ -190,7 +190,7 @@ setup_login() {
   install -d -o root -g "$ariesd_uid" -m 0750 "$login_dir"
   local i jwks
   for ((i = 0; i < 120; i++)); do
-    if [[ -s $identity_secrets/aries-server.secret ]] && jwks=$(kc_get /realms/aries/protocol/openid-connect/certs) && [[ $jwks == *'"keys"'*'"ES256"'* ]]; then
+    if [[ -s $identity_secrets/aries-server.secret ]] && jwks=$(kc_get /realms/aries/protocol/openid-connect/certs) && [[ $jwks == *'"keys"'*'"ES384"'* ]]; then
       install -o "$ariesd_uid" -g "$ariesd_uid" -m 0600 "$identity_secrets/aries-server.secret" "$login_dir/keycloak.secret"
       printf '%s\n' "$jwks" | install -o "$ariesd_uid" -g "$ariesd_uid" -m 0644 /dev/stdin "$login_dir/keycloak-jwks.json"
       log "sign-in at Keycloak: its client secret and key set are kept for ariesd"

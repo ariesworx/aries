@@ -929,19 +929,19 @@ identity_checks() {
   has "PKCE with S256 is offered" "$body" '"code_challenge_methods_supported":\[[^]]*"S256"'
   has "the claims sign-in needs are offered" "$body" '"claims_supported":\[[^]]*"auth_time"[^]]*"email"[^]]*"nonce"'
   body=$(kc_curl "$issuer/protocol/openid-connect/certs") || fail "no JWKS" "$body"
-  has "an ES256 signing key" "$body" '"kty":"EC"[^}]*"alg":"ES256"|"alg":"ES256"[^}]*"kty":"EC"'
+  has "an ES384 signing key" "$body" '"kty":"EC"[^}]*"alg":"ES384"|"alg":"ES384"[^}]*"kty":"EC"'
   has "an RS256 signing key" "$body" '"alg":"RS256"'
   body=$(kc_get_in_server "/realms/aries/.well-known/openid-configuration")
   has "the server's container reaches it by the same name, with the same issuer" "$body" "\"issuer\":\"$issuer\""
   body=$(kc_get_in_server "/realms/aries/protocol/openid-connect/certs")
-  has "and its keys" "$body" '"alg":"ES256"'
+  has "and its keys" "$body" '"alg":"ES384"'
 
   echo "smoke: identity: the realm, its clients and its people"
   body=$("${compose[@]}" exec -T keycloak /opt/aries/identity.sh show 2>&1) || fail "identity.sh show failed" "$body"
   printf '%s\n' "$body" | sed 's/^/  | /'
   has "the realm" "$body" '^realm aries enabled=true$'
-  has "aries login's client: public, PKCE, the device grant, ES256" "$body" \
-    '^client aries-cli public=true code=true service=false password=false pkce=S256 device=true id_token=ES256$'
+  has "aries login's client: public, PKCE, the device grant, ES384" "$body" \
+    '^client aries-cli public=true code=true service=false password=false pkce=S256 device=true id_token=ES384$'
   has "the server's client: confidential" "$body" '^client aries-server public=false code=true service=false password=false pkce=S256 '
   has "the service principal's client: client credentials only" "$body" '^client ci-example public=false code=false service=true password=false '
   has "alice, verified" "$body" '^user alice email=alice@example.com email_verified=true enabled=true$'
@@ -971,7 +971,7 @@ identity_checks() {
   claims=$(jwt_part "$token" 2)
   token=
   printf '  claims: %s\n' "$claims"
-  has "signed ES256" "$header" '"alg":"ES256"'
+  has "signed ES384" "$header" '"alg":"ES384"'
   has "the issuer" "$claims" "\"iss\":\"$issuer\""
   has "for aries login" "$claims" '"aud":"aries-cli"'
   has "the nonce sent" "$claims" "\"nonce\":\"$nonce\""
@@ -1138,7 +1138,7 @@ mkdir -p "$work/keys" "$work/home" "$work/alice" "$work/bob" "$work/carol" "$wor
   "$work/bob-key" "$work/bob-out"
 keys=
 for who in alice bob; do
-  ssh-keygen -q -t ed25519 -N '' -C "$who@example.com" -f "$work/keys/$who"
+  ssh-keygen -q -t ecdsa -b 384 -N '' -C "$who@example.com" -f "$work/keys/$who"
   keys+="$who $(cat "$work/keys/$who.pub")"$'\n'
 done
 
@@ -1166,7 +1166,7 @@ no_ssh_path "at the start"
 echo "smoke: a configured key is the only key offered"
 start_agent
 for i in 1 2 3 4 5 6; do
-  ssh-keygen -q -t ed25519 -N '' -C "stray-$i@example.com" -f "$work/keys/stray-$i"
+  ssh-keygen -q -t ecdsa -b 384 -N '' -C "stray-$i@example.com" -f "$work/keys/stray-$i"
   agent_add "$work/keys/stray-$i"
 done
 agent_add "$work/keys/alice"
@@ -1193,9 +1193,9 @@ echo "smoke: with no key configured, the default identities and then ssh-agent"
 # agent's keys: bob's file wins though the agent holds alice's key.
 mkdir -p "$work/home-bob/.ssh" "$work/home-locked/.ssh"
 chmod 700 "$work/home-bob/.ssh" "$work/home-locked/.ssh"
-cp "$work/keys/bob" "$work/home-bob/.ssh/id_ed25519"
+cp "$work/keys/bob" "$work/home-bob/.ssh/id_ecdsa"
 smoke_home="$work/home-bob" smoke_agent=$agent_sock smoke_key='' expect "a default identity comes before the agent's keys" '^principal +bob$' bob whoami
-grep -Eq -- "^key +$bob_key_fp, from the file $work/home-bob/[.]ssh/id_ed25519, a default identity\$" <<<"$last" || fail "whoami does not say bob's key is a default identity" "$last"
+grep -Eq -- "^key +$bob_key_fp, from the file $work/home-bob/[.]ssh/id_ecdsa, a default identity\$" <<<"$last" || fail "whoami does not say bob's key is a default identity" "$last"
 passed=$((passed + 1))
 # The agent holds seven keys, alice's last. aries offers five, one fewer
 # than sshd tries, so the server answers instead of hanging up, and the
@@ -1206,8 +1206,8 @@ grep -q 'ARIES_KEY_FILE' <<<"$last" || fail "the refusal does not name ARIES_KEY
 absent "sshd did not hang up" 'too many refused keys'
 passed=$((passed + 2))
 # A default identity that needs a passphrase is skipped, and said to be.
-ssh-keygen -q -t ed25519 -N 'smoke passphrase' -C locked@example.com -f "$work/home-locked/.ssh/id_ed25519"
-smoke_home="$work/home-locked" smoke_key='' refuse "a passphrase-protected default identity is skipped" 'no SSH key available; skipped "[^"]*/home-locked/[.]ssh/id_ed25519": it is passphrase-protected, and ssh-agent does not hold its key' alice whoami
+ssh-keygen -q -t ecdsa -b 384 -N 'smoke passphrase' -C locked@example.com -f "$work/home-locked/.ssh/id_ecdsa"
+smoke_home="$work/home-locked" smoke_key='' refuse "a passphrase-protected default identity is skipped" 'no SSH key available; skipped "[^"]*/home-locked/[.]ssh/id_ecdsa": it is passphrase-protected, and ssh-agent does not hold its key' alice whoami
 # The agent alone, holding only alice's key.
 SSH_AUTH_SOCK=$agent_sock ssh-add -q -D 2>/dev/null || fail "could not empty the test's ssh-agent"
 agent_add "$work/keys/alice"
@@ -1325,7 +1325,7 @@ refuse "a non-member of the second project" 'bob is not a member of project' bob
 # bob has a key in the control database, which would sign in to web too:
 # it is shown, and he is added only once it is accepted (decision 36).
 refuse "member add shows the keys first" '^aries: bob was not added to project web: it has 1 key' alice-web admin member add bob
-grep -Eq -- '^SHA256:[A-Za-z0-9+/]{43} +ssh-ed25519 +bob +import +.* +yes$' <<<"$last" ||
+grep -Eq -- '^SHA256:[A-Za-z0-9+/]{43} +ecdsa-sha2-nistp384 +bob +import +.* +yes$' <<<"$last" ||
   fail "member add did not list bob's key, who added it and that the operator did" "$last"
 grep -q -- '--accept-keys' <<<"$last" || fail "the refusal does not name --accept-keys" "$last"
 passed=$((passed + 2))
@@ -1341,7 +1341,7 @@ expect "a member of the second project" "^$w " bob-web ready
 # With bob's key out of the store, sshd falls back to its line of
 # authorized_keys, and his own connection is then counted as by hand.
 check_keys_file "the keys file at the start"
-in_keys_file "an imported key" '^restrict,command="/usr/local/bin/ariesd stdio --principal alice --key SHA256:[A-Za-z0-9+/]{43}" ssh-ed25519 [A-Za-z0-9+/=]+$'
+in_keys_file "an imported key" '^restrict,command="/usr/local/bin/ariesd stdio --principal alice --key SHA256:[A-Za-z0-9+/]{43}" ecdsa-sha2-nistp384 [A-Za-z0-9+/=]+$'
 in_keys_file "an imported key" 'stdio --principal bob --key SHA256:'
 expect "a key in both files is marked" ' +import +.* +authorized_keys$' alice admin key list alice
 absent "sshd took the line of the keys file, not of authorized_keys" 'came in by a line of the server.s hand-maintained authorized_keys file'
@@ -1357,7 +1357,7 @@ expect "key add, back in both files" ' added to bob$' alice admin key add bob "$
 
 # carol's key is in no authorized_keys file: sshd reads it from the keys
 # file ariesd writes from the control database, with no restart.
-ssh-keygen -q -t ed25519 -N '' -C carol@example.com -f "$work/keys/carol"
+ssh-keygen -q -t ecdsa -b 384 -N '' -C carol@example.com -f "$work/keys/carol"
 carol_fp=$(ssh-keygen -lf "$work/keys/carol.pub" | cut -d' ' -f2)
 # A fingerprint is base64, whose + and / mean something in a pattern.
 carol_re=$(sed 's/[+/.]/[&]/g' <<<"$carol_fp")
@@ -1368,11 +1368,11 @@ if "${compose[@]}" exec -T aries grep -q carol /state/ssh/authorized_keys; then
   fail "carol has a line in authorized_keys; her key was to be in the control database alone"
 fi
 passed=$((passed + 1))
-in_keys_file "a key added with aries admin" "stdio --principal carol --key $carol_re\" ssh-ed25519 "
+in_keys_file "a key added with aries admin" "stdio --principal carol --key $carol_re\" ecdsa-sha2-nistp384 "
 check_keys_file "the keys file after a key was added"
 expect "a key from the control database" "^$b " carol ready
 expect "it signs in as its principal" '^[a-z0-9]+$' carol comment "$b" "carol was here"
-expect "key list" "^$carol_re +ssh-ed25519 +carol@example.com +alice " alice admin key list carol
+expect "key list" "^$carol_re +ecdsa-sha2-nistp384 +carol@example.com +alice " alice admin key list carol
 refuse "a private key file is not sent" 'holds a private key, which never leaves this machine' alice admin key add carol "$work/keys/bob"
 refuse "nobody adds a key to their own account" 'nobody adds a key to their own account' alice admin key add alice "$work/keys/carol.pub"
 # Anyone may remove a key of their own (decision 38), but not the one
@@ -1417,7 +1417,7 @@ fi
 # session named, so aries takes the session ci.
 echo "smoke: a CI job reports a check on the issue its branch names"
 mkdir -p "$work/ci-example"
-ssh-keygen -q -t ed25519 -N '' -C ci-example@example.com -f "$work/keys/ci-example"
+ssh-keygen -q -t ecdsa -b 384 -N '' -C ci-example@example.com -f "$work/keys/ci-example"
 yaml_for "$project" >"$work/ci-example/.aries.yaml"
 # CI's principal is added as a person first, as a server upgraded to
 # v0.12.0 has it: the session ci refuses a person's report, and a server
@@ -1545,7 +1545,7 @@ expect "the restored member" "^$b " bob ready
 # server and never imported.
 echo "smoke: a key of authorized_keys keeps its principal"
 mkdir -p "$work/dave"
-ssh-keygen -q -t ed25519 -N '' -C dave@example.com -f "$work/keys/dave"
+ssh-keygen -q -t ecdsa -b 384 -N '' -C dave@example.com -f "$work/keys/dave"
 yaml_for "$project" >"$work/dave/.aries.yaml"
 by_hand() {
   printf 'restrict,command="/usr/local/bin/ariesd stdio --principal %s" %s\n' "$1" "$(cat "$2")" |
@@ -1602,7 +1602,7 @@ passed=$((passed + 1))
 # refuses the key of a line that has them.
 if [[ -n $ssh ]]; then
   mkdir -p "$work/probe"
-  ssh-keygen -q -t ed25519 -N '' -C probe@example.com -f "$work/keys/probe"
+  ssh-keygen -q -t ecdsa -b 384 -N '' -C probe@example.com -f "$work/keys/probe"
   yaml_for "$project" >"$work/probe/.aries.yaml"
   ahead=$(date -u -v+5M +%Y%m%d%H%M%S 2>/dev/null || date -u -d '+5 minutes' +%Y%m%d%H%M%S)
   printf 'restrict,expiry-time="%s",command="/usr/local/bin/ariesd stdio --principal alice" %s\n' "$ahead" "$(cat "$work/keys/probe.pub")" |
@@ -1610,16 +1610,16 @@ if [[ -n $ssh ]]; then
   refuse "sshd reads digits without the Z in its own zone" 'accepted no key' probe whoami
 fi
 mkdir -p "$work/erin"
-ssh-keygen -q -t ed25519 -N '' -C erin@example.com -f "$work/keys/erin"
+ssh-keygen -q -t ecdsa -b 384 -N '' -C erin@example.com -f "$work/keys/erin"
 yaml_for "$project" >"$work/erin/.aries.yaml"
 erin_fp=$(ssh-keygen -lf "$work/keys/erin.pub" | cut -d' ' -f2)
 erin_re=$(sed 's/[+/.]/[&]/g' <<<"$erin_fp")
 expect "a principal for the key" '^principal erin added' alice admin principal add erin
-expect "key add --expires" "^key $erin_re \(ssh-ed25519, erin@example.com\) added to erin, ending [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9:]{8} UTC\$" \
+expect "key add --expires" "^key $erin_re \(ecdsa-sha2-nistp384, erin@example.com\) added to erin, ending [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9:]{8} UTC\$" \
   alice admin key add erin "$work/keys/erin.pub" --expires 60s
 erin_end=$(sed -n 's/.*, ending \(.*\) UTC$/\1/p' <<<"$last")
 in_keys_file "the key's end, in UTC with its Z" \
-  "^restrict,expiry-time=\"$(tr -d ' :-' <<<"$erin_end")Z\",command=\"/usr/local/bin/ariesd stdio --principal erin --key $erin_re\" ssh-ed25519 "
+  "^restrict,expiry-time=\"$(tr -d ' :-' <<<"$erin_end")Z\",command=\"/usr/local/bin/ariesd stdio --principal erin --key $erin_re\" ecdsa-sha2-nistp384 "
 expect "the list gives its end" "^$erin_re .* $erin_end UTC\$" alice admin key list erin
 expect "the key signs in before its end" '^principal +erin$' erin whoami
 aries_as erin watch >"$work/erin-watch.out" 2>&1 &
@@ -1680,8 +1680,8 @@ audit=$(grep -E " event=audit[.]key[.]add audit=true seq=[0-9]+ at=[^ ]+ princip
 [[ -n $audit ]] ||
   fail "the audit stream has no line for the key added to carol, with handles for who added it and whom it changed" "$(grep -F ' audit=true ' <<<"$last" | tail -n 10)"
 passed=$((passed + 1))
-if grep -Eq 'ssh-ed25519 AAAA' <<<"$last"; then
-  fail "ariesd's log holds a key's text" "$(grep -E 'ssh-ed25519 AAAA' <<<"$last" | cut -c1-200 | head -n 3)"
+if grep -Eq 'ecdsa-sha2-nistp384 AAAA' <<<"$last"; then
+  fail "ariesd's log holds a key's text" "$(grep -E 'ecdsa-sha2-nistp384 AAAA' <<<"$last" | cut -c1-200 | head -n 3)"
 fi
 passed=$((passed + 1))
 handle=$(sed -n 's/.* principal=\(p_[0-9a-f]*\) .*/\1/p' <<<"$audit")

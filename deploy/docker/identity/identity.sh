@@ -11,7 +11,7 @@
 # argument: they reach Keycloak in the environment of the process that
 # needs them and in request bodies read from stdin. Then, on every
 # start, it starts Keycloak and makes whatever the realm lacks with
-# kcadm.sh: the realm, an ES256 key, the people and the three clients.
+# kcadm.sh: the realm, an ES384 key, the people and the three clients.
 # What is already there is kept as it is, so a start changes nothing a
 # person did in the admin console; to start over, remove the volume.
 # Once all of it is there it touches the file the health check reads.
@@ -106,19 +106,20 @@ EOF
   log "made the realm $realm"
 }
 
-# ensure_es256 adds an ES256 signing key beside the default RS256 one,
-# as the spike did, so that ID tokens can be signed with either.
-ensure_es256() {
-  if [[ -n $(id_of components -q name=ecdsa-p256) ]]; then
+# ensure_es384 adds an ES384 signing key (P-384) beside the default
+# RS256 one, so that ID tokens can be signed with either: ariesd refuses
+# ES256 (P-256) by default (docs/design/pqc.md §5.4, PQ-5).
+ensure_es384() {
+  if [[ -n $(id_of components -q name=ecdsa-p384) ]]; then
     return 0
   fi
   local parent
   parent=$(kc get "realms/$realm" --fields id --format csv --noquotes)
   kc create components -r "$realm" -f - >/dev/null <<EOF
-{"name": "ecdsa-p256", "providerId": "ecdsa-generated", "providerType": "org.keycloak.keys.KeyProvider",
- "parentId": "$parent", "config": {"priority": ["100"], "ecdsaEllipticCurveKey": ["P-256"]}}
+{"name": "ecdsa-p384", "providerId": "ecdsa-generated", "providerType": "org.keycloak.keys.KeyProvider",
+ "parentId": "$parent", "config": {"priority": ["100"], "ecdsaEllipticCurveKey": ["P-384"]}}
 EOF
-  log "made an ES256 signing key"
+  log "made an ES384 signing key"
 }
 
 # ensure_person NAME FIRST makes NAME@example.com, with a verified
@@ -160,7 +161,7 @@ ensure_clients() {
  "standardFlowEnabled": true, "implicitFlowEnabled": false, "directAccessGrantsEnabled": false,
  "serviceAccountsEnabled": false, "consentRequired": false, "redirectUris": $redirects,
  "attributes": {"pkce.code.challenge.method": "S256", "oauth2.device.authorization.grant.enabled": "true",
-   "id.token.signed.response.alg": "ES256", "use.refresh.tokens": "false"}}
+   "id.token.signed.response.alg": "ES384", "use.refresh.tokens": "false"}}
 EOF
   # The server: confidential, for a code exchanged by the server rather
   # than by aries, with its one callback, the test server's
@@ -171,7 +172,7 @@ EOF
  "standardFlowEnabled": true, "implicitFlowEnabled": false, "directAccessGrantsEnabled": false,
  "serviceAccountsEnabled": false, "consentRequired": false,
  "redirectUris": ["https://localhost:$https_port/auth/callback", "http://127.0.0.1/*", "urn:ietf:wg:oauth:2.0:oob"],
- "attributes": {"pkce.code.challenge.method": "S256", "id.token.signed.response.alg": "ES256",
+ "attributes": {"pkce.code.challenge.method": "S256", "id.token.signed.response.alg": "ES384",
    "use.refresh.tokens": "false"}}
 EOF
   # A service principal: the client-credentials grant only, its tokens
@@ -199,7 +200,7 @@ claim() {
 
 setup() {
   ensure_realm
-  ensure_es256
+  ensure_es384
   ensure_person alice Alice
   ensure_person bob Bob
   ensure_clients
