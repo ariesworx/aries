@@ -767,6 +767,50 @@ func TestInstallServerOptions(t *testing.T) {
 	}
 }
 
+// TestInstallServerCommandsInDocs runs every install-server.sh command
+// the guides and the operations skill give, as --plan, which checks the
+// options alone: a command that a default or a refusal of the installer
+// has left behind (a profile's required --cert, an Ed25519 key without
+// --legacy-signing) then fails here, naming its file.
+func TestInstallServerCommandsInDocs(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("install-server.sh is for Linux")
+	}
+	files := []string{serverGuide, "docs/install.md", "docs/upgrade-to-0.5.md", "docs/deploy/gcp.md"}
+	for p := range opsSkillFiles(t) {
+		files = append(files, p)
+	}
+	n := 0
+	for _, f := range files {
+		for _, line := range strings.Split(read(t, f), "\n") {
+			_, rest, ok := strings.Cut(line, "install-server.sh --admin ")
+			if !ok {
+				continue
+			}
+			n++
+			var args []string
+			for _, a := range strings.Fields("--admin " + rest) {
+				switch {
+				case a == "--dry-run" || a == "--plan":
+				case a == "vX.Y.Z":
+					args = append(args, "v1.2.3")
+				case strings.HasPrefix(a, "`") || a == "|" || a == "&&":
+				default:
+					args = append(args, strings.TrimSuffix(a, "`"))
+				}
+			}
+			args = append(args, "--plan")
+			if code, stderr := runInstallServer(t, args...); code != 0 {
+				t.Errorf("%s: install-server.sh %s = exit %d:\n%s", f, strings.Join(args, " "), code, stderr)
+			}
+		}
+	}
+	if n < 6 {
+		t.Errorf("found %d install-server.sh commands in the guides and the skill, fewer than they give", n)
+	}
+}
+
 // plan runs the installer with --plan and args, and returns what it
 // printed, failing the test unless it exits 0.
 func plan(t *testing.T, args ...string) string {

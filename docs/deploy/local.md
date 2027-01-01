@@ -33,22 +33,20 @@ your machine
 
 1. Follow [Running a server](../server.md#set-up-a-server), steps 1 to 5.
    In step 4, put your own name in `admins` in place of `alice`.
-2. In step 6, add your own public key (`~/.ssh/id_ed25519.pub`) under that
-   name. If nothing else needs sshd from the network, keep it on this
+2. In step 6, add your own public key, a P-384 one (`~/.ssh/id_ecdsa.pub`,
+   from `ssh-keygen -t ecdsa -b 384`), under that name. If nothing else needs sshd from the network, keep it on this
    machine: add `ListenAddress 127.0.0.1` at the top of the drop-in. On
    Ubuntu 23.04 and later, sshd starts from `ssh.socket`, so then also run
    `systemctl daemon-reload` and `systemctl restart ssh.socket`.
-3. Read the host key from its file. Nothing crosses a network, so there is
-   nothing to verify:
+3. Serve a P-384 host key, since `aries` refuses an Ed25519 one by
+   default ([Adding a P-384 host
+   key](../server.md#adding-a-p-384-host-key), as step 6 of the guide
+   does), and read it from its file. Nothing crosses a network, so there
+   is nothing to verify:
 
    ```sh
-   ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
+   ssh-keygen -lf /etc/ssh/ssh_host_ecdsa384_key.pub
    ```
-
-   Where the machine also has a P-384 host key that sshd serves
-   (`/etc/ssh/ssh_host_ecdsa384_key.pub`, [Adding a P-384 host
-   key](../server.md#adding-a-p-384-host-key)), `aries` is shown that one
-   first: read its fingerprint too, and pin both under `host_keys`.
 
 4. In each repository, commit a `.aries.yaml` that points at
    `localhost`:

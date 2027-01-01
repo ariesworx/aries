@@ -564,7 +564,7 @@ connects:
 
 ```sh
 sudo -u aries -H install -d -m 0700 /var/lib/aries/.ssh
-echo 'restrict,command="/usr/local/bin/ariesd stdio --principal alice" ssh-ed25519 AAAA… alice@example.com' >> /var/lib/aries/.ssh/authorized_keys
+echo 'restrict,command="/usr/local/bin/ariesd stdio --principal alice" ecdsa-sha2-nistp384 AAAA… alice@example.com' >> /var/lib/aries/.ssh/authorized_keys
 chown aries:aries /var/lib/aries/.ssh/authorized_keys
 chmod 0600 /var/lib/aries/.ssh/authorized_keys
 ```
@@ -632,11 +632,17 @@ OpenSSH, or use HTTPS, the default transport. After the reload below,
 `sshd -T | grep ^kexalgorithms` shows what sshd offers, and
 `aries doctor`'s `access` step names the exchange a client negotiated.
 
+This release's `aries` refuses an Ed25519 or P-256 host key by default,
+so serve a P-384 one: make `/etc/ssh/ssh_host_ecdsa384_key` and its
+drop-in, `00-aries-hostkeys.conf`, as [Adding a P-384 host
+key](#adding-a-p-384-host-key) says (on a new server there is nothing
+to pin first). Then reload sshd and print the fingerprint to pin:
+
 ```sh
 install -d -m 0755 /run/sshd
 sshd -t
 systemctl try-reload-or-restart ssh
-ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
+ssh-keygen -lf /etc/ssh/ssh_host_ecdsa384_key.pub
 ```
 
 - `sshd -t` checks the config. It needs `/run/sshd`, which systems that
@@ -1199,9 +1205,10 @@ post-quantum plan,
   server that lists `ES384`. **The server refuses ES256 proofs by
   default**, and lists `ES384` alone in `dpop_algs`: a sign-in bound to
   a P-256 key, made by an `aries` older than ES384 or at an older
-  server, is refused at the token endpoint and at `/v1/connect`
-  (counted as `dpop_alg`), and its holder runs `aries login` again with
-  this release's `aries`. `aries` itself refuses such a kept sign-in
+  server, is refused at the token endpoint (logged as `signin.refused`
+  with `reason=dpop_alg`) and at `/v1/connect` (counted in
+  `aries.https.tokens` as `dpop_alg`), and its holder runs `aries login`
+  again with this release's `aries`. `aries` itself refuses such a kept sign-in
   before it sends anything, and refuses to make a P-256 key for a
   server that lists `ES256` alone, with a fix naming the server's
   upgrade.
@@ -1213,11 +1220,12 @@ post-quantum plan,
   `id.token.signed.response.alg` of `ES384`; GitHub Actions, Google
   Cloud and Azure sign RS256.
 - **`crypto.legacy_signing: allow`** in ariesd's config keeps both, and
-  is removed in a release by **31 March 2027** (R3): the next
-  subsection.
+  is removed in a release by **31 March 2027** (R3) ([Moving off Ed25519
+  and P-256](#moving-off-ed25519-and-p-256)).
 
-The server logs every ES256 signature it meets as `signin.legacy_alg`,
-at warn: `signed` says what was signed (`dpop` at a sign-in's grant,
+The server logs as `signin.legacy_alg`, at warn, each ES256 signature
+it takes under `crypto.legacy_signing: allow`, and each provider's
+ES256 token it refuses without it: `signed` says what was signed (`dpop` at a sign-in's grant,
 and then at most once an hour at the connections it makes; `id_token`
 or `workload_token` at a sign-in), with the sign-in's `principal`,
 `provider` and `grant`, and never a token. A provider's token refused
@@ -2206,8 +2214,8 @@ written by hand with the key's fingerprint added, and for a key with an
 end ([Keys that end](#keys-that-end)) that end as `expiry-time`:
 
 ```text
-restrict,command="/usr/local/bin/ariesd stdio --principal alice --key SHA256:…" ssh-ed25519 AAAA…
-restrict,expiry-time="20261116170000Z",command="/usr/local/bin/ariesd stdio --principal bob --key SHA256:…" ssh-ed25519 AAAA…
+restrict,command="/usr/local/bin/ariesd stdio --principal alice --key SHA256:…" ecdsa-sha2-nistp384 AAAA…
+restrict,expiry-time="20261116170000Z",command="/usr/local/bin/ariesd stdio --principal bob --key SHA256:…" ecdsa-sha2-nistp384 AAAA…
 ```
 
 sshd asks ariesd nothing. It reads two files, ariesd's first, and
@@ -2588,7 +2596,7 @@ person.
   allowed, a server admin's included: you keep the way in you are
   using. Someone else's key still needs reach.
 - **Keys.** `key add NAME FILE` takes a public key file, such as
-  `~/.ssh/id_ed25519.pub`, or `-` for standard input. `aries` reads the
+  `~/.ssh/id_ecdsa.pub`, or `-` for standard input. `aries` reads the
   file itself and refuses a private key before it sends anything. A key
   belongs to one principal; one that another principal has is refused,
   without saying whose. `key remove` takes the fingerprint `key list`
@@ -6025,7 +6033,11 @@ setting's removal. A key of the hand-maintained `authorized_keys` file
 of a type the server does not take is refused by the key proof too,
 and logged as `authorized_keys.key_type` when the file or the setting
 changes; sshd still reads that file as you wrote it, so remove the line
-to keep the key out over SSH. `ariesd control init` imports every key
+to keep the key out over SSH. **On a server of one project, whose keys
+are all in that hand-maintained file, nothing refuses an Ed25519 or
+P-256 key over SSH at all**: ariesd writes no keys file there, and sshd
+lets every line in. Replace those lines with P-384 keys; the key proof
+over HTTPS refuses them either way. `ariesd control init` imports every key
 it reads, and says which are of a type the server will not take. Leave
 `keys: accept:` out to take every type the default allows.
 
@@ -6077,10 +6089,37 @@ From v0.12.0, before you install this release:
    if their `aries` was older than ES384; they run `aries login` again
    after the upgrade, as the refusal says.
 
-Or set `crypto.legacy_signing: allow` in ariesd's config first, and
-the same in each `.aries.yaml` whose server's host key is Ed25519,
-upgrade, and do the steps before a release by 31 March 2027 removes
-the setting.
+Or upgrade with `crypto.legacy_signing: allow`, and do the steps
+before a release by 31 March 2027 removes the setting. v0.12.0 reads
+its config strictly and knows no `crypto:` section, so the setting
+cannot go in before the new binary runs: neither v0.12.0's `ariesd
+upgrade` nor a restart of v0.12.0 would read the file. And with
+`systemd_unit:` set, `ariesd upgrade` restarts the new binary at once,
+which refuses a config of ACME or of an Ed25519 type in `keys:
+accept:` without the setting, so the upgrade puts v0.12.0 back. So,
+as the `aries` user:
+
+1. Comment out `systemd_unit:` in `/etc/aries/ariesd.yaml`, and run
+   `ariesd upgrade`: it installs the new binary, and does not restart
+   it.
+2. Add the setting, and put `systemd_unit:` back:
+
+   ```yaml
+   crypto:
+     legacy_signing: allow
+   ```
+
+3. `sudo systemctl restart ariesd`, then `aries admin status`, which
+   says the setting is on.
+
+Set the same in each `.aries.yaml` whose server's host key is Ed25519.
+
+**Rolling back to v0.12.0.** `ariesd upgrade --rollback` reads the
+config file leniently on what this release refuses without the
+setting (ACME, an Ed25519 type in `keys: accept:`), so that the way
+back is open; but v0.12.0 refuses a `crypto:` section at start. Remove
+`crypto:`, with `legacy_signing` and any `profile:` in it, before
+`ariesd upgrade --rollback`.
 
 ## Backups and restore
 

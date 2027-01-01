@@ -644,10 +644,12 @@ func (a *authServer) token(rw http.ResponseWriter, r *http.Request) {
 	a.grant(rw, r, ic, proof)
 }
 
-// legacyAlg logs a signature in ES256, which is refused for DPoP from
-// R2 and for providers' tokens from 31 March 2027 (docs/design/pqc.md
-// §5.4), so that an operator finds the sign-ins and providers to move:
-// signed says what was signed, dpop, id_token or workload_token.
+// legacyAlg logs a signature in ES256, which is refused for DPoP proofs
+// and providers' tokens unless crypto: legacy_signing: allow is set
+// (docs/design/pqc.md §5.4, P3 R2), so that an operator finds the
+// sign-ins and providers to move: signed says what was signed, dpop,
+// id_token or workload_token. A refused token is logged so too, with no
+// principal or grant (legacyToken).
 func (a *authServer) legacyAlg(ctx context.Context, signed, alg, principal, provider, grant string) {
 	if alg != jose.AlgES256 {
 		return

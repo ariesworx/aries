@@ -62,7 +62,13 @@ must print 0. Never open the file beside it.
 
 ## 3. Copy, then read
 
-1. Copy the key: `scp -o BatchMode=yes alice.pub HOST:`.
+1. Copy the key: `scp -o BatchMode=yes alice.pub HOST:`. It is P-384
+   (`ssh-keygen -t ecdsa -b 384`): the installer refuses an Ed25519 or
+   P-256 one without `--legacy-signing` (docs/server.md#moving-off-ed25519-and-p-256).
+   The operator puts the certificate and its key, P-384 or ML-DSA, on the
+   server as `cert.pem` and `key.pem` themselves: the default profile
+   serves them in files mode, and you never handle a private key
+   (docs/server.md#moving-off-acme).
 2. Fetch the installer on the server, as the guide does:
    `curl -fsSLO https://raw.githubusercontent.com/ariesworx/aries/main/install-server.sh`,
    then `sha256sum install-server.sh`. Offer the operator the script to
@@ -73,7 +79,7 @@ must print 0. Never open the file beside it.
 First the plan, which reads the options alone and changes nothing:
 
 ```sh
-ssh -o BatchMode=yes HOST -- sh install-server.sh --admin alice --admin-key alice.pub --host aries.example.com --plan
+ssh -o BatchMode=yes HOST -- sh install-server.sh --admin alice --admin-key alice.pub --host aries.example.com --cert cert.pem --key key.pem --plan
 ```
 
 Show it: the transports, the URL, the TLS mode, and the files it would
@@ -82,7 +88,7 @@ if the operator wanted SSH, stop and agree `--enable-ssh`. Then the dry
 run:
 
 ```sh
-ssh -o BatchMode=yes HOST -- sudo -n sh install-server.sh --admin alice --admin-key alice.pub --host aries.example.com --version vX.Y.Z --dry-run
+ssh -o BatchMode=yes HOST -- sudo -n sh install-server.sh --admin alice --admin-key alice.pub --host aries.example.com --cert cert.pem --key key.pem --version vX.Y.Z --dry-run
 ```
 
 Show the output. Check: steps 1 to 13 as the guide's table lists them;
@@ -144,7 +150,7 @@ Each is a change: show it, and wait for a yes (docs/server.md#with-the-installer
 | The keys file, with SSH on | `sudo -n stat -c '%a %U' /var/lib/aries/.ssh/aries_keys` | `600 aries` |
 | sshd reads it, with SSH on | `sudo -n sshd -T -C user=aries \| grep -i authorizedkeysfile` | `.ssh/aries_keys .ssh/authorized_keys` |
 | Confined, with `--apparmor` | `sudo -n cat /proc/"$(systemctl show ariesd -p MainPID --value)"/attr/current` | `ariesd-serve (enforce)`, or `ariesd-serve//&unconfined (enforce)` on 26.04 |
-| The host keys, with SSH on | `ssh-keygen -lf /etc/ssh/ssh_host_ecdsa384_key.pub` and `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` | The fingerprints the operator verified, and the ones in `.aries.yaml`'s `host_keys`, P-384 first; on a server set up before R1, Ed25519 alone under `host_key` |
+| The host keys, with SSH on | `ssh-keygen -lf /etc/ssh/ssh_host_ecdsa384_key.pub` and `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` | The fingerprints the operator verified, and the ones in `.aries.yaml`'s `host_keys`, P-384 first; on a server set up before R1, Ed25519 alone under `host_key`, which this release's `aries` refuses unless `.aries.yaml` sets `crypto: legacy_signing: allow` |
 
 Then, on the workstation, with the operator's approval to write the file
 into their repository: save the printed `.aries.yaml` at the
