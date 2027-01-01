@@ -5486,6 +5486,16 @@ added (`none`, `migrate` or `newer`), and with `newer` the `fix` too,
 and exits as the table says; one
 that could not read the database prints `{"error": …}` and exits 1.
 
+`--out FILE` writes that document to FILE instead, mode 0600 (it names
+the server's schemas), through a file beside it renamed into place, and
+prints the text to stdout. It exits 0 for both `none` and `migrate`, so
+that a step with no shell to read an exit status of 10, such as the
+chart's pre-upgrade Job on the `scratch` image
+([Kubernetes](deploy/kubernetes.md#upgrades)), goes on and the next
+step reads the file; `newer` still exits 11, with the file written, and
+a plan that could not be read writes no file and exits 1. It takes no
+`--json`.
+
 ## Upgrades
 
 **From v0.4.x or earlier, there is no upgrade in place.** v0.5.0 has
@@ -6607,7 +6617,7 @@ outside it.
 | `export [--project UUID] -o FILE` | Write one project's schema with `pg_dump` |
 | `upgrade [--check [--since D]] [--to vX.Y.Z] [--rollback [--restore-dump FILE]] [--restart] [--dump FILE] [--socket PATH]` | Replace the binary with a verified release, or put the previous one back, with the database restored from a dump ([Upgrades](#upgrades)) |
 | `migrations` | Print the migrations this binary carries; `upgrade` asks a staged release this |
-| `migrations --plan [--json] [--config FILE] [--dsn DSN]` | Compare this binary's migrations with each schema's (the control store's and every active or archived project's), read only and beside the running daemon, and say by the exit status what this binary would do at its start: 0 runs no migration, so no dump is needed; 10 runs migrations, printed by schema, so take a dump first; 11 refuses a schema newer than this binary, with a fix; 1 could not read the database. A Job that runs a new image before it replaces the old one decides on it ([ariesd status](#ariesd-status)) |
+| `migrations --plan [--json \| --out FILE] [--config FILE] [--dsn DSN]` | Compare this binary's migrations with each schema's (the control store's and every active or archived project's), read only and beside the running daemon, and say by the exit status what this binary would do at its start: 0 runs no migration, so no dump is needed; 10 runs migrations, printed by schema, so take a dump first; 11 refuses a schema newer than this binary, with a fix; 1 could not read the database. A Job that runs a new image before it replaces the old one decides on it ([ariesd status](#ariesd-status)). `--out FILE` writes the `--json` document to FILE, 0600, and exits 0 for migrate too, for a step with no shell |
 | `probe live\|ready [--config FILE] [--timeout D]` | GET `/healthz` or `/readyz` on the telemetry listener that `telemetry: listen:` (or `$ARIESD_TELEMETRY_LISTEN`) names, through no proxy, and print the answer's first line: exit 0 on a 200, and 1 on any other answer, on none within `--timeout` (default 800ms, at most 1m; kubelet's `timeoutSeconds` must be more) or with no listen address set. An exec probe for a container whose image has no shell, where the listener stays loopback-only ([Observability](#observability)) |
 | `protocols` | Print the protocols this binary accepts; `upgrade --check` asks a staged release this |
 | `secrets copy --to DIR [--watch D] SRC...` | Copy each file SRC, a key of a Kubernetes Secret's volume, into DIR at mode 0600 and the process's own, under its own name, making DIR 0700 if it is missing and refusing one others may enter or another user owns. A link out of SRC's own directory, a file that is not regular, one over 256 KiB and more than 16 files are refused, and a refusal writes nothing; a rerun replaces the copies. DIR is laid out as a Secret volume is: each pass's files in a directory of their own, `DIR/..data` a link to it, swapped by one rename, and each name a link through it, so a reader never sees part of a pass. With `--watch D` (1s to 1h) it then reads every SRC again each D until it is stopped, and writes a new pass when one changed; a pass that a Secret's update crossed between two reads is dropped, so a certificate is never copied with another's key, and a pass that fails prints `secrets copy: copy failed; will retry:` and its reason on stderr, and is tried again at the next D: a read that fails writes nothing, so the last pass stays current. A run beside copies of the same sources writes no pass, and the pass before the current one is kept until the next. The chart runs it once as an init container and with `--watch` as a sidecar, so that ariesd reads its TLS key and stand-in key from the copies, and a renewed certificate reaches it with no restart, since a Secret's files are group-readable or root's ([Kubernetes](deploy/kubernetes.md)) |

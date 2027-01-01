@@ -67,13 +67,78 @@
     },
     "admins": {"type": "array", "items": {"type": "string", "minLength": 1}},
     "controlSchema": {"type": "string", "pattern": "^[a-z_][a-z0-9_]*$"},
+    "project": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {"type": "string", "pattern": "^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})?$"},
+        "name": {"type": "string"}
+      }
+    },
+    "controlInit": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "authorizedKeys": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "configMapName": {"type": "string"},
+            "key": {"type": "string", "minLength": 1}
+          }
+        },
+        "backoffLimit": {"type": "integer", "minimum": 0},
+        "activeDeadlineSeconds": {"type": "integer", "minimum": 1}
+      }
+    },
+    "postgres": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "caSecretName": {"type": "string"},
+        "caSecretKey": {"type": "string", "minLength": 1}
+      }
+    },
+    "upgradeDump": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mode": {"enum": ["", "pvc", "snapshot"]},
+        "pvc": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {"claimName": {"type": "string"}}
+        },
+        "keep": {"type": "integer", "minimum": 1},
+        "snapshot": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {"takenAt": {"type": "string"}}
+        },
+        "always": {"type": "boolean"},
+        "image": {
+          "type": "object",
+          "required": ["repository", "digest"],
+          "additionalProperties": false,
+          "properties": {
+            "repository": {"type": "string", "minLength": 1},
+            "tag": {"type": "string"},
+            "digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}
+          }
+        },
+        "backoffLimit": {"type": "integer", "minimum": 0},
+        "activeDeadlineSeconds": {"type": "integer", "minimum": 1},
+        "resources": {"type": "object"}
+      }
+    },
     "config": {"type": "object", "description": "free-form: ariesd.yaml's other settings, which ariesd checks at start"},
     "service": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "type": {"enum": ["ClusterIP", "LoadBalancer"]},
+        "type": {"enum": ["ClusterIP", "LoadBalancer", "NodePort"]},
         "port": {"type": "integer", "minimum": 1, "maximum": 65535},
+        "nodePort": {"type": ["integer", "null"], "minimum": 30000, "maximum": 32767},
         "annotations": {"type": "object"}
       }
     },

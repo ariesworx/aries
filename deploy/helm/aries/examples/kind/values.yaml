@@ -1,0 +1,36 @@
+# The chart's values for an evaluation on kind, as up.sh installs it
+# (docs/deploy/kubernetes.md, Evaluate it on kind). For evaluation, never
+# production. up.sh makes every Secret and ConfigMap named here, and
+# writes the rest in DIR/install.yaml: the image, the first project's
+# UUID, the admin, and the port; give both files to helm upgrade.
+host: localhost
+tls:
+  secretName: aries-tls
+dsn:
+  secretName: aries-dsn
+principalsKey:
+  secretName: aries-stand-in
+postgres:
+  caSecretName: aries-postgres-ca
+project:
+  name: eval
+controlInit:
+  authorizedKeys:
+    configMapName: aries-authorized-keys
+upgradeDump:
+  mode: pvc
+  pvc:
+    claimName: aries-dumps
+# kind maps this node port to the host's loopback (up.sh's cluster).
+service:
+  type: NodePort
+  nodePort: 30443
+# A kind node's kernel is the host's, which often has no AppArmor the node
+# can enforce, and kubelet rejects a pod that asks for a profile there
+# ("Cannot enforce AppArmor: AppArmor is not enabled on the host").
+appArmor:
+  enabled: false
+config:
+  https:
+    tls:
+      min_version: "1.3"

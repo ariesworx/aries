@@ -1,0 +1,141 @@
+{{- include "aries.checkInstall" . -}}
+# The dump before an upgrade (D5, docs/design/kubernetes.md §8). A
+# pre-upgrade hook: it runs on the new release's image and settings
+# while the old pod still serves, and helm changes nothing else until it
+# succeeds. The new image's `ariesd migrations --plan --out` says whether
+# this release migrates the database (a schema newer than it fails here,
+# with the fix); then files/dump.sh, in the Postgres image for its
+# pg_dump, takes the dump to upgradeDump.pvc.claimName, or checks the
+# snapshot's time, or says none is needed. A failure fails the hook, and
+# the running release is left as it was. The Job is left in place after
+# it ends, so its log names the dump, or the failure and its fix, until
+# the next upgrade replaces it.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "aries.fullname" . }}-upgrade-dump
+  labels:
+    {{- include "aries.hookLabels" (list . "upgrade-dump") | nindent 4 }}
+  annotations:
+    helm.sh/hook: pre-upgrade
+    helm.sh/hook-weight: "0"
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  backoffLimit: {{ .Values.upgradeDump.backoffLimit }}
+  activeDeadlineSeconds: {{ .Values.upgradeDump.activeDeadlineSeconds }}
+  template:
+    metadata:
+      labels:
+        {{- include "aries.hookLabels" (list . "upgrade-dump") | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- include "aries.podSecurityContext" . | nindent 8 }}
+      initContainers:
+        - name: secrets
+          image: {{ include "aries.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: {{ include "aries.secretsCopyArgs" (list . "") }}
+          securityContext:
+            {{- include "aries.containerSecurityContext" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.secretsWatch.resources | nindent 12 }}
+          volumeMounts:
+            {{- include "aries.secretsMounts" . | nindent 12 }}
+        # Read only, beside the running daemon. Exits 0 for none and for
+        # migrate, with the document in the file; 11 for a schema newer
+        # than this image, and 1 for a database it could not read.
+        - name: plan
+          image: {{ include "aries.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: [migrations, --plan, --out, /run/plan/plan.json, --config, /etc/aries/ariesd.yaml]
+          env:
+            {{- include "aries.dsnEnv" . | nindent 12 }}
+          securityContext:
+            {{- include "aries.containerSecurityContext" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.upgradeDump.resources | nindent 12 }}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/aries
+              readOnly: true
+            - name: run
+              mountPath: /run/pod
+            - name: plan
+              mountPath: /run/plan
+            {{- if .Values.postgres.caSecretName }}
+            {{- include "aries.pgCAMount" . | nindent 12 }}
+            {{- end }}
+      containers:
+        - name: dump
+          image: {{ include "aries.dumpImage" . }}
+          imagePullPolicy: IfNotPresent
+          command: [/bin/sh, /etc/aries/dump.sh]
+          env:
+            {{- include "aries.dsnEnv" . | nindent 12 }}
+            - {name: HOME, value: /tmp}
+            - {name: ARIES_PLAN_FILE, value: /run/plan/plan.json}
+            - {name: ARIES_DUMP_MODE, value: {{ .Values.upgradeDump.mode | quote }}}
+            - {name: ARIES_DUMP_DIR, value: /dumps}
+            - {name: ARIES_DUMP_KEEP, value: {{ .Values.upgradeDump.keep | quote }}}
+            - {name: ARIES_DUMP_ALWAYS, value: {{ .Values.upgradeDump.always | quote }}}
+            - {name: ARIES_DUMP_TAKEN_AT, value: {{ .Values.upgradeDump.snapshot.takenAt | quote }}}
+            - {name: ARIES_RELEASE_REVISION, value: {{ .Release.Revision | quote }}}
+          securityContext:
+            {{- include "aries.containerSecurityContext" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.upgradeDump.resources | nindent 12 }}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/aries
+              readOnly: true
+            - name: plan
+              mountPath: /run/plan
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+            {{- if eq .Values.upgradeDump.mode "pvc" }}
+            - name: dumps
+              mountPath: /dumps
+            {{- end }}
+            {{- if .Values.postgres.caSecretName }}
+            {{- include "aries.pgCAMount" . | nindent 12 }}
+            {{- end }}
+      volumes:
+        - name: config
+          configMap:
+            name: {{ include "aries.fullname" . }}-hooks
+        - name: run
+          emptyDir:
+            medium: Memory
+            sizeLimit: 16Mi
+        - name: plan
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+        {{- if eq .Values.upgradeDump.mode "pvc" }}
+        - name: dumps
+          persistentVolumeClaim:
+            claimName: {{ .Values.upgradeDump.pvc.claimName }}
+        {{- end }}
+        {{- include "aries.secretVolumes" . | nindent 8 }}
+        {{- if .Values.postgres.caSecretName }}
+        {{- include "aries.pgCAVolume" . | nindent 8 }}
+        {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

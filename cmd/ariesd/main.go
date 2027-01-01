@@ -10,7 +10,7 @@
 //	ariesd export [--config FILE] [--dsn DSN] [--project UUID] -o FILE
 //	ariesd upgrade [--check [--since D]] [--to vX.Y.Z] [--rollback [--restore-dump FILE]] [--restart] [--dump FILE] [--config FILE] [--dsn DSN] [--socket PATH]
 //	ariesd migrations
-//	ariesd migrations --plan [--json] [--config FILE] [--dsn DSN]
+//	ariesd migrations --plan [--json | --out FILE] [--config FILE] [--dsn DSN]
 //	ariesd protocols
 //	ariesd status [--json] [--config FILE] [--socket PATH]
 //	ariesd status --schema [--json] [--config FILE] [--dsn DSN]
@@ -102,7 +102,7 @@ const usage = `usage:
   ariesd export [--config FILE] [--dsn DSN] [--project UUID] -o FILE
   ariesd upgrade [--check [--since D]] [--to vX.Y.Z] [--rollback [--restore-dump FILE]] [--restart] [--dump FILE] [--config FILE] [--dsn DSN] [--socket PATH]
   ariesd migrations
-  ariesd migrations --plan [--json] [--config FILE] [--dsn DSN]
+  ariesd migrations --plan [--json | --out FILE] [--config FILE] [--dsn DSN]
   ariesd protocols
   ariesd status [--json] [--config FILE] [--socket PATH]
   ariesd status --schema [--json] [--config FILE] [--dsn DSN]
@@ -170,9 +170,10 @@ what this binary would run at its start; under the AppArmor profiles it
 needs the operator's (aa-exec -p ariesd-admin). migrations --plan reads
 the same and exits 0 when this binary would run no migration at its
 start, 10 when it would (take a dump first), and 11 when a schema is
-newer than it, which it refuses. probe live|ready GETs /healthz or
-/readyz on the telemetry listener and exits 0 on a 200, 1 otherwise or
-with no answer within --timeout (default 800ms).
+newer than it, which it refuses; --out FILE writes the --json document
+to FILE, 0600, and exits 0 for a plan to migrate too. probe live|ready
+GETs /healthz or /readyz on the telemetry listener and exits 0 on a 200,
+1 otherwise or with no answer within --timeout (default 800ms).
 
 Every command that opens the store refuses a server older than Postgres
 16, and a database role that is a superuser or holds rights beyond its

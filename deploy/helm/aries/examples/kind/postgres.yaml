@@ -1,0 +1,132 @@
+# A TEST FIXTURE, never a recommended setup: the throwaway Postgres that
+# up.sh starts for an evaluation (docs/deploy/kubernetes.md, Evaluate it
+# on kind; docs/design/kubernetes.md §11, D8). One pod, its data on a
+# small claim of the cluster's default storage class, so that it outlives
+# the pod's restart and is lost with the cluster (or down.sh). For a
+# server, use a Postgres of your own or a managed service (docs/server.md,
+# Managed services), never this.
+#
+# It serves TLS with a P-384 certificate from up.sh's test CA, and ariesd
+# reaches it with sslmode=verify-full, as PQ-12 requires of a DSN over
+# TCP. The image is deploy/docker's, pinned by digest at
+# version.PostgresMajor; scripts/kubernetes_test.go holds the two equal,
+# and the role and database to docs/server.md's step 2. up.sh makes the
+# Secrets it reads: postgres-fixture (the superuser's and ariesd's
+# role's generated passwords) and postgres-fixture-tls (its certificate).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postgres-fixture-init
+data:
+  # The role and database of docs/server.md's step 2, with a password,
+  # since ariesd reaches this Postgres over TCP. psql reads the password
+  # from the environment, never from its argv.
+  aries.sh: |
+    #!/bin/sh
+    set -eu
+    psql -v ON_ERROR_STOP=1 --username postgres --dbname postgres <<'EOF'
+    \getenv pw ARIES_DB_PASSWORD
+    CREATE ROLE aries LOGIN PASSWORD :'pw';
+    CREATE DATABASE aries OWNER aries TEMPLATE template0 ENCODING 'UTF8' LOCALE_PROVIDER libc LOCALE 'C';
+    REVOKE ALL ON DATABASE aries FROM PUBLIC;
+    EOF
+    # TLS alone over TCP: a connection without it is refused.
+    printf '%s\n' 'local all all trust' 'hostssl all all all scram-sha-256' >"$PGDATA/pg_hba.conf"
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: postgres-fixture-data
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+spec:
+  selector:
+    app: postgres-fixture
+  ports:
+    - port: 5432
+      targetPort: 5432
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: postgres-fixture
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: postgres-fixture
+  template:
+    metadata:
+      labels:
+        app: postgres-fixture
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      # The image's own postgres user, so that the key's file, root's and
+      # readable by this group alone, passes Postgres's check on it.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: postgres
+          # deploy/docker's digest
+          image: postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+          args:
+            - -c
+            - ssl=on
+            - -c
+            - ssl_cert_file=/etc/postgres-tls/tls.crt
+            - -c
+            - ssl_key_file=/etc/postgres-tls/tls.key
+            - -c
+            - ssl_min_protocol_version=TLSv1.3
+          env:
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: postgres-fixture, key: superuser}
+            - name: ARIES_DB_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: postgres-fixture, key: aries}
+          ports:
+            - containerPort: 5432
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          readinessProbe:
+            exec:
+              command: [pg_isready, --username, postgres, --dbname, aries]
+            periodSeconds: 2
+            failureThreshold: 60
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql
+            - name: init
+              mountPath: /docker-entrypoint-initdb.d
+              readOnly: true
+            - name: tls
+              mountPath: /etc/postgres-tls
+              readOnly: true
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: postgres-fixture-data
+        - name: init
+          configMap:
+            name: postgres-fixture-init
+        - name: tls
+          secret:
+            secretName: postgres-fixture-tls
+            defaultMode: 0440

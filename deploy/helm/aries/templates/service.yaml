@@ -1,3 +1,9 @@
+{{- if and (eq .Values.service.type "NodePort") (not .Values.service.nodePort) -}}
+{{- fail "service.nodePort is required with service.type NodePort: the port, 30000 to 32767, that your cluster's port mapping names" -}}
+{{- end -}}
+{{- if and .Values.service.nodePort (ne .Values.service.type "NodePort") -}}
+{{- fail "service.nodePort is for service.type NodePort alone: set service.type NodePort, or leave nodePort out" -}}
+{{- end -}}
 apiVersion: v1
 kind: Service
 metadata:
@@ -17,3 +23,6 @@ spec:
       port: {{ .Values.service.port }}
       targetPort: https
       protocol: TCP
+      {{- with .Values.service.nodePort }}
+      nodePort: {{ . }}
+      {{- end }}

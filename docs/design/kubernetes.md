@@ -987,6 +987,103 @@ its NetworkPolicy (D14), the Collector sidecar (D2), the Postgres
 example and `up.sh` (D8, §11), and the measurements of §2 and §6 on
 kind.
 
+**As built (slice 2, part 2, 1 Jan 2027).** The `control init` hook
+(D13), the dump before an upgrade (D5) and the evaluator's path (D8,
+§11), with the maintainer's answers to the worker's plan of the same
+day:
+
+- **`control init`** is `templates/control-init-job.yaml`, a
+  `pre-install` hook alone: an upgrade does not run it, and a reinstall
+  on the same database runs it again, which adds nothing (`0 added, N
+  already there`). A pre-install hook runs before the release's own
+  ConfigMap exists, so the hooks read a copy of `ariesd.yaml` of their
+  own, `RELEASE-hooks`, a hook at weight -10 that also holds the dump's
+  script. The Job has the Deployment's security context and its
+  `secrets copy` init container; its pods carry none of the Service's
+  selector labels. Its delete policy is `before-hook-creation` alone, so
+  a failure's log, and a success's counts, stay readable until the next
+  install. New values, required and with no default (rule 1):
+  `project.id`, `project.name` and
+  `controlInit.authorizedKeys.configMapName`, a ConfigMap of
+  `authorized_keys` lines, since public keys are no secret.
+- **The dump** is `templates/upgrade-dump-job.yaml`, a `pre-upgrade`
+  hook on the new image and settings. ariesd's image is `scratch`, so
+  an init container cannot read the plan's exit status of 10 as
+  anything but a failure: the plan gained `--out FILE`
+  (`cmd/ariesd/migrations_plan.go`), which writes the `--json` document
+  0600 through a file renamed into place, prints the text, and exits 0
+  for `none` and `migrate` alike; `newer` still exits 11, which fails
+  the hook with the fix. The dump's container is deploy/docker's
+  `postgres` image by digest (`upgradeDump.image`, held to it by
+  `scripts/kubernetes_test.go`), running `files/dump.sh`: no dump for
+  `none` unless `upgradeDump.always`; for `migrate`, `pg_dump
+  --format=custom` of the whole database to the claim as
+  `aries-TIME-rREVISION.dump`, 0600, read back with `pg_restore --list`
+  and synced before it is renamed into place, then the newest
+  `upgradeDump.keep` (5) of the chart's own names kept, never another
+  file on the claim; or, with `mode: snapshot`, `snapshot.takenAt`, in
+  RFC 3339, within the hour. The DSN's password is split from the URL
+  and percent-decoded into `PGPASSWORD`, as `pgRun` does, and a
+  `password=` or `sslpassword=` parameter, its name decoded as libpq
+  decodes it, is refused, so none reaches `pg_dump`'s argv (rule 2). Each failure exits
+  1 with a `dump: fix:` line (rule 11), the hook fails and helm changes
+  nothing. `upgradeDump.mode` is required at install, not first at an
+  upgrade, so that an operator decides before the first one. Nothing
+  in it is shared with `ariesd upgrade`'s dump code (ar-fojvo5oc): that
+  runs `pg_dump` from ariesd, which a `scratch` image cannot.
+- **Postgres's CA** is `postgres.caSecretName`, mounted at
+  `/etc/aries-pg/ca.crt` in ariesd and both Jobs, not §6's
+  `/etc/aries/pg`: `/etc/aries` is a ConfigMap's read-only volume, in
+  which kubelet cannot make a mount point. The client certificate is
+  still to come.
+- **The evaluator's path** is `examples/kind/up.sh` and `down.sh`,
+  POSIX shell, with `postgres.yaml` and `values.yaml`. `up.sh` makes a
+  kind cluster of its own, or with `--context NAME` installs into a
+  cluster of yours after asking (with `--image`, since it cannot load a
+  local image there, and `kubectl port-forward` to check). There is no
+  `--k3d`: `--context` covers it. The kind cluster's admin credential
+  is kept in a temporary directory while the script runs, and the test
+  CA's key likewise, so outside the cluster only `DIR` is left: the
+  CA's certificate, the evaluator's key when it made one, `.aries.yaml`,
+  `install.yaml` and its state. The Service is a `NodePort` (a new
+  `service.type`, with `service.nodePort`) that kind maps to
+  `127.0.0.1:8443`. The Postgres fixture keeps its data on a claim of
+  the default storage class, not §11's `emptyDir`, so that it outlives
+  its pod: the kind job found an `emptyDir` lost with the pod when the
+  refusal check scaled it to nothing. It serves TLS 1.3 alone over TCP
+  (`hostssl` in its `pg_hba.conf`), with the role and database of
+  server.md's step 2, held to it by a test. `up.sh` ends with `aries
+  ready`, from `aries` on `PATH` or one it builds from the checkout, both
+  offering `X25519MLKEM768`. It needs `kubectl` on the host, as §11
+  says, and names the default admin `admin`. Review found three ways it
+  could reach what was not its own, each now closed: a `--dir` of the
+  person's (it takes only a new or empty one, or one holding only the
+  key a `down.sh --keep` left, and `down.sh` removes its files by name);
+  a namespace, release or object of the person's under `--context` (a
+  release or an object of the names it makes is refused before anything
+  is written, and `down.sh` deletes the namespace only when `up.sh` made
+  it, else each object by name, the hooks' leftovers among them); and
+  the printed `helm upgrade`, which named no context. Every command it
+  prints names one, `kind-NAME` for its kind cluster after `kind export
+  kubeconfig`, which is the person's step: keeping the cluster's
+  kubeconfig in `DIR` would leave a credential outside the cluster,
+  which the issue rules out. The upgrade it prints waits `--timeout
+  65m`, past the dump Job's deadline of an hour, since helm gives hooks
+  only `--timeout`. An upgrade from part 1's release is refused until
+  the new required values are set, which the guide says.
+- **CI**: `kubernetes.yml` lints the chart, runs `up.sh --yes` with
+  `aries` built by the pinned `setup-go`, then `deploy/helm/ci/kind.sh`,
+  which now holds only what `up.sh` does not check: the probes, the hook
+  once, the renewal, an upgrade with nothing to migrate, one with
+  `always` that dumps, one refused with Postgres away with the
+  Deployment unchanged, and a reinstall whose `control init` adds
+  nothing. `deploy/helm/ci/postgres.yaml` and `values.yaml` are gone. No
+  new image or download: kind, helm, the node image, `postgres` and
+  `nginx` are the pins already admitted.
+
+Part 3 is the rest of slice 2: `proxy` with its NetworkPolicy (D14),
+the Collector sidecar (D2), and §2's and §6's measurements on kind.
+
 Slice 2 ships on its own, as the epic says, and needs none of 3 to 7.
 Each slice that adds an image or an Action admits it by `deps.allow`
 and the cooldown (rule 4); nothing in the chart's defaults names a real

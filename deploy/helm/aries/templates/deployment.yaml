@@ -5,7 +5,7 @@
 {{- fail "dsn.secretName is required: a Secret whose key dsn.key holds the postgres:// URL" -}}
 {{- end -}}
 {{- if not .Values.principalsKey.secretName -}}
-{{- fail "principalsKey.secretName is required: make it with `kubectl create secret generic NAME --from-file=principals.key=<(openssl rand -hex 32)` (docs/deploy/kubernetes.md)" -}}
+{{- fail "principalsKey.secretName is required: make it once with `openssl rand -hex 32 | kubectl create secret generic NAME --from-file=principals.key=/dev/stdin` (docs/deploy/kubernetes.md)" -}}
 {{- end -}}
 {{- if and .Values.appArmor.enabled (eq .Values.appArmor.type "Localhost") (not .Values.appArmor.localhostProfile) -}}
 {{- fail "appArmor.localhostProfile is required with appArmor.type Localhost: a profile the nodes have loaded" -}}
@@ -20,7 +20,7 @@
 {{- if or (lt (int $secs) 1) (gt (int $secs) 3600) -}}
 {{- fail (printf "secretsWatch.interval %s: want from 1s to 1h, or the sidecar crash-loops and a renewal never reaches ariesd" $iv) -}}
 {{- end -}}
-{{- $secrets := include "aries.secretsDir" . -}}
+{{- include "aries.checkInstall" . -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -57,14 +57,7 @@ spec:
         {{- toYaml . | nindent 8 }}
       {{- end }}
       securityContext:
-        runAsNonRoot: true
-        runAsUser: 65532
-        runAsGroup: 65532
-        # Makes the Secret volumes readable by the init container; ariesd
-        # itself reads only the copies, which are 0600 and its own.
-        fsGroup: 65532
-        seccompProfile:
-          type: RuntimeDefault
+        {{- include "aries.podSecurityContext" . | nindent 8 }}
       initContainers:
         # The copy mode (D3): each Secret's file into a memory emptyDir
         # at 0600, since ariesd refuses a key others may read. This one
@@ -101,11 +94,7 @@ spec:
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           args: [serve, --config, /etc/aries/ariesd.yaml]
           env:
-            - name: ARIESD_DSN
-              valueFrom:
-                secretKeyRef:
-                  name: {{ .Values.dsn.secretName }}
-                  key: {{ .Values.dsn.key }}
+            {{- include "aries.dsnEnv" . | nindent 12 }}
             {{- with .Values.env }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
@@ -149,6 +138,9 @@ spec:
               mountPath: /run/pod
             - name: tmp
               mountPath: /tmp
+            {{- if .Values.postgres.caSecretName }}
+            {{- include "aries.pgCAMount" . | nindent 12 }}
+            {{- end }}
       volumes:
         - name: config
           configMap:
@@ -162,19 +154,10 @@ spec:
         - name: tmp
           emptyDir:
             sizeLimit: 64Mi
-        - name: tls
-          secret:
-            secretName: {{ .Values.tls.secretName }}
-            defaultMode: 0440
-            items:
-              - {key: tls.crt, path: tls.crt}
-              - {key: tls.key, path: tls.key}
-        - name: stand-in
-          secret:
-            secretName: {{ .Values.principalsKey.secretName }}
-            defaultMode: 0440
-            items:
-              - {key: {{ .Values.principalsKey.key | quote }}, path: principals.key}
+        {{- include "aries.secretVolumes" . | nindent 8 }}
+        {{- if .Values.postgres.caSecretName }}
+        {{- include "aries.pgCAVolume" . | nindent 8 }}
+        {{- end }}
       {{- with .Values.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}
