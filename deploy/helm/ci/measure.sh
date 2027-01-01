@@ -235,8 +235,10 @@ run() {
 	out "${name}_node_tcp_keepalive_time" "$(kubectl -n "$ns" exec deployment/postgres-fixture -c postgres -- cat /proc/sys/net/ipv4/tcp_keepalive_time)"
 	say "$name: cutting $node off"
 	t0=$(now)
-	cutoff "$node"
+	# Named first, so that the exit's cleanup removes any rule a failed
+	# cutoff left.
 	cut=$node
+	cutoff "$node"
 	notready=''
 	dropped=''
 	ready=''

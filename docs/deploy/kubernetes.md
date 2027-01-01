@@ -207,7 +207,14 @@ The policy, `RELEASE`, selects ariesd's pods alone:
   endpoint, the event sink. Nothing else leaves the pod.
 
 The install refuses proxy mode without `tls.proxy.trusted`,
-`networkPolicy.proxyFrom` or `networkPolicy.postgres.to`, naming each.
+`networkPolicy.proxyFrom` or `networkPolicy.postgres.to`, naming each;
+a `proxyFrom` peer that selects a whole namespace, the whole cluster or
+every address (a selector with no `matchLabels` or `matchExpressions`,
+or an `ipBlock` of `/0`), since the policy would then admit everyone; a
+`service.type` other than `ClusterIP`, which would publish plain HTTP
+outside the cluster; `podLabels` that change the labels the policy
+selects ariesd by; and a selector label or annotation whose value is not
+a string (give it with `--set-string`, or quote it).
 A NetworkPolicy does nothing unless the cluster's network plugin
 enforces it. On a cluster whose plugin does not, `networkPolicy.enforced:
 false` installs proxy mode without the policy, and the install's notes
@@ -271,7 +278,9 @@ OpenTelemetry Collector as a sidecar, off by default, pinned by digest:
   held to it by a test. It adds nothing to what ariesd exports, which
   carries no text (ids, codes and numbers alone).
 - With a NetworkPolicy, port 9090 admits `collector.scrapers` (empty:
-  anyone), and a push needs an `extraEgress` rule to the endpoint.
+  anyone, which proxy mode refuses), and a push needs an `extraEgress`
+  rule to the endpoint. An endpoint with a user or password in it is
+  refused: the token goes in `collector.otlp.tokenSecret`.
 
 ## Postgres
 
@@ -288,8 +297,13 @@ tcp_keepalives_interval = 10
 tcp_keepalives_count = 6
 ```
 
-Postgres then ends a vanished client's connections within two minutes
-of its last packet. A managed service exposes these as its parameters.
+Postgres then ends a vanished client's idle connections within two
+minutes of its last packet; the writer's lock's connection is idle
+between writes. A connection with data sent and not yet acknowledged is
+ended instead by the kernel's retransmission timeout
+(`net.ipv4.tcp_retries2`, about 15 minutes by default), which
+`tcp_user_timeout` shortens. A managed service exposes these as its
+parameters.
 Measured on kind with ariesd's node cut off: with these, a new pod was
 ready on another node about six minutes after the cut, most of it
 Kubernetes's five minutes before it evicts a pod of an unreachable node.

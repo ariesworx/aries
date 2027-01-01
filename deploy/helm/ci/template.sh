@@ -9,6 +9,8 @@
 # more, and checks what is rendered, or that it is refused with the fix
 # named.
 set -eu
+# The flags below carry [0], which an unquoted expansion would glob.
+set -f
 
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 chart=$(CDPATH='' cd -- "$here/../aries" && pwd)
@@ -111,6 +113,26 @@ refused() {
 	if render proxy-label-string $proxy $trusted $pg --set-string networkPolicy.proxyFrom[0].podSelector.matchLabels.aries-proxy=true; then
 		has proxy-label-string 'aries-proxy: "true"'
 	fi
+	# A proxy peer that admits a whole namespace, the cluster or every
+	# address would make the "enforced" policy open the plain port to all.
+	refused proxy-from-any-ns 'networkPolicy.proxyFrom\[0\] selects a whole namespace' $proxy $trusted $pg --set-json 'networkPolicy.proxyFrom=[{"namespaceSelector":{}}]'
+	refused proxy-from-any-pod 'networkPolicy.proxyFrom\[0\] selects a whole namespace' $proxy $trusted $pg --set-json 'networkPolicy.proxyFrom=[{"podSelector":{}}]'
+	refused proxy-from-v4-all 'ipBlock.cidr 0.0.0.0/0 admits every address' $proxy $trusted $pg --set-json 'networkPolicy.proxyFrom=[{"ipBlock":{"cidr":"0.0.0.0/0"}}]'
+	refused proxy-from-v6-all 'ipBlock.cidr ::/0 admits every address' $proxy $trusted $pg --set-json 'networkPolicy.proxyFrom=[{"ipBlock":{"cidr":"::/0"}}]'
+	if render proxy-from-expr $proxy $trusted $pg --set-json 'networkPolicy.proxyFrom=[{"namespaceSelector":{"matchLabels":{"kubernetes.io/metadata.name":"ingress"}},"podSelector":{}}]'; then
+		has proxy-from-expr 'kubernetes.io/metadata.name: ingress'
+	fi
+	refused proxy-expr-bool 'matchExpressions\[0\].values holds true, a bool' $proxy $trusted $pg --set-json 'networkPolicy.proxyFrom=[{"podSelector":{"matchExpressions":[{"key":"a","operator":"In","values":[true]}]}}]'
+	refused egress-label-bool 'networkPolicy.extraEgress\[0\].to\[0\].podSelector.matchLabels.app is true' $proxy $trusted $from $pg --set-json 'networkPolicy.extraEgress=[{"to":[{"podSelector":{"matchLabels":{"app":true}}}]}]'
+	# podLabels may not change the labels the policy selects ariesd by.
+	refused podlabels-component 'podLabels.app.kubernetes.io/component is the chart' $proxy $trusted $from $pg --set-string 'podLabels.app\.kubernetes\.io/component=other'
+	refused podlabels-name 'podLabels.app.kubernetes.io/name is the chart' --set-string 'podLabels.app\.kubernetes\.io/name=other'
+	# Plain HTTP is never published outside the cluster.
+	refused proxy-loadbalancer 'service.type LoadBalancer with tls.mode proxy' $proxy $trusted $from $pg --set service.type=LoadBalancer
+	refused proxy-nodeport 'service.type NodePort with tls.mode proxy' $proxy $trusted $from $pg --set service.type=NodePort --set service.nodePort=30080
+	# enforced is required, so that null cannot turn the check off unseen.
+	refused enforced-null "missing property 'enforced'" $proxy $trusted $from $pg --set networkPolicy.enforced=null
+	refused annotation-int 'ingress.annotations.x is 75, a int64' $proxy $trusted $from $pg --set ingress.enabled=true --set ingress.tlsSecretName=t --set ingress.annotations.x=75
 	# D14's switch: proxy with no policy, for a cluster that enforces none.
 	if render proxy-unenforced $proxy $trusted --set networkPolicy.enforced=false; then
 		hasnt proxy-unenforced 'kind: NetworkPolicy'
@@ -161,6 +183,16 @@ refused() {
 	fi
 	refused collector-nowhere 'collector.enabled needs somewhere to send' --set collector.enabled=true --set collector.prometheus.enabled=false
 	refused collector-http 'want an https:// URL' --set collector.enabled=true --set collector.otlp.endpoint=http://otlp.example.com
+	refused collector-userinfo 'carries a user or password before its host' --set collector.enabled=true --set collector.otlp.endpoint=https://u:hunter2@otlp.example.com
+	if grep -q hunter2 "$work/collector-userinfo.err"; then fail collector-userinfo "the refusal printed the URL's password"; fi
+	refused collector-userinfo-http 'carries a user or password' --set collector.enabled=true --set collector.otlp.endpoint=http://u:hunter2@otlp.example.com
+	if grep -q hunter2 "$work/collector-userinfo-http.err"; then fail collector-userinfo-http "the refusal printed the URL's password"; fi
+	# In proxy mode the figures' port needs its scrapers named, and a port
+	# of its own.
+	refused proxy-collector-no-scrapers 'collector.scrapers is required with tls.mode proxy' $proxy $trusted $from $pg --set collector.enabled=true
+	refused proxy-collector-port 'tls.proxy.port and collector.prometheus.port are both 9090' $proxy $trusted $from $pg --set collector.enabled=true --set tls.proxy.port=9090 --set-string collector.scrapers[0].podSelector.matchLabels.app=prometheus
+	refused collector-port-listener "/collector/prometheus/port': 'not' failed" --set collector.enabled=true --set collector.prometheus.port=9464
+	refused collector-scraper-any 'collector.scrapers\[0\] selects a whole namespace' --set collector.enabled=true --set-json 'collector.scrapers=[{"namespaceSelector":{}}]'
 	# With the policy, the metrics port is admitted, to the scrapers alone.
 	if render collector-policy --set collector.enabled=true --set networkPolicy.enabled=true $pg --set collector.scrapers[0].namespaceSelector.matchLabels.name=monitoring; then
 		has collector-policy 'port: metrics'

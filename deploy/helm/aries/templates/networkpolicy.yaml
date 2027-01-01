@@ -13,10 +13,11 @@ metadata:
   labels:
     {{- include "aries.labels" . | nindent 4 }}
 spec:
+  # The labels the Deployment's own selector uses, which podLabels may
+  # not change (the install refuses it).
   podSelector:
     matchLabels:
       {{- include "aries.selectorLabels" . | nindent 6 }}
-      app.kubernetes.io/component: server
   policyTypes: [Ingress, Egress]
   ingress:
     - ports:

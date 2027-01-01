@@ -1155,7 +1155,17 @@ the maintainer's answers to the worker's plan of the same day.
   found that `--set …matchLabels.x=true` reaches the API server as a
   boolean, which it refuses naming no value: the chart now refuses a
   selector label that is not a string in any peer list, with the fix
-  (`--set-string`, or quote it).
+  (`--set-string`, or quote it). Review then found four ways the policy
+  could render "enforced" and still admit all, each now refused with its
+  fix: a proxy peer that selects a whole namespace, the cluster or every
+  address (an empty selector, an `ipBlock` of `/0`, v4 or v6); a
+  `podLabels` that changes the labels the policy selects ariesd by, which
+  it now takes from the Deployment's own selector; a `service.type` other
+  than `ClusterIP` in proxy mode, which would publish plain HTTP outside;
+  and, with the Collector in proxy mode, no `collector.scrapers`. It also
+  made `networkPolicy.enforced` required by the schema, so that `null`
+  cannot turn the check off unseen, and refused an OTLP endpoint with a
+  user or password in it.
 - **Enforcement, checked.** `deploy/helm/ci/kind.sh`'s step 7 upgrades the
   installed release to proxy mode behind `deploy/helm/ci/proxy.yaml`, an
   nginx of deploy/docker's pin (TLS 1.3 alone, OpenSSL 3.5) on kind's node
@@ -1186,8 +1196,9 @@ the maintainer's answers to the worker's plan of the same day.
 - **Images in `deps.allow`.** At the maintainer's asking, a scope
   `images`: every image `deploy/` and the workflows run has a line with
   its license, read at its source repository, and `internal/depcheck`'s
-  `TestImagesAreAllowed` holds every pin to a line, one digest a
-  repository, every literal image to a digest, and every line to a pin.
+  `TestImagesAreAllowed` holds every pin to a line, one tag and digest a
+  repository, every image named outside a comment to a digest (the forms
+  are in supply-chain.md's SC1 note), and every line to a pin.
 - **CI.** `deploy/helm/ci/template.sh` renders the chart in each mode and
   checks every refusal with `helm template`; the kind job runs it before
   `up.sh`. The `measure` job runs `measure.sh` on a cluster of three

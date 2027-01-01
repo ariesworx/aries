@@ -28,6 +28,8 @@
 # Needs kind, kubectl, helm, docker and openssl on PATH. Every generated
 # secret is passed on stdin, never in an argv.
 set -eu
+# The helm flags below carry [0], which an unquoted expansion would glob.
+set -f
 
 dir=${1:?usage: kind.sh DIR, the directory up.sh was given}
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
@@ -288,6 +290,10 @@ probe np-egress-pg "$as_ariesd" "$(connects "postgres.$ns.svc.cluster.local" 543
 	die "ariesd's policy does not let it reach Postgres" "read networkPolicy.postgres.to"
 probe np-egress-api "$as_ariesd" "$(refused kubernetes.default.svc.cluster.local 443)" ||
 	die "ariesd's policy lets it reach the API server" "read networkPolicy.extraEgress: it must name no more than ariesd needs"
+# The same address, from a pod the policy does not select, must connect,
+# or the refusal below would pass on a runner with no route out.
+probe np-egress-control app=np-probe "$(connects 1.1.1.1 443)" ||
+	die "a pod no policy selects cannot reach 1.1.1.1:443, so the egress check below would prove nothing" "run the job where the runner reaches the internet"
 probe np-egress-out "$as_ariesd" "$(refused 1.1.1.1 443)" ||
 	die "ariesd's policy lets it reach an address outside the cluster" "read networkPolicy.extraEgress"
 signedin || die "aries cannot reach ariesd through the proxy after the probes: $(tail -n 2 "$work/aries.err")" "read the proxy's log"

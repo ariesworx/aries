@@ -276,11 +276,25 @@ seccompProfile:
 {{- fail (printf "tls.mode %q: want files, which ariesd ends TLS with, or proxy, behind an Ingress that ends it; ACME is not offered (docs/deploy/kubernetes.md, TLS)" $m) -}}
 {{- end -}}
 {{- $np := .Values.networkPolicy -}}
-{{- include "aries.checkPeers" (list "networkPolicy.proxyFrom" $np.proxyFrom) -}}
-{{- include "aries.checkPeers" (list "networkPolicy.from" $np.from) -}}
-{{- include "aries.checkPeers" (list "networkPolicy.dns" $np.dns) -}}
-{{- include "aries.checkPeers" (list "networkPolicy.postgres.to" $np.postgres.to) -}}
-{{- include "aries.checkPeers" (list "collector.scrapers" .Values.collector.scrapers) -}}
+{{- include "aries.checkPeers" (list "networkPolicy.proxyFrom" $np.proxyFrom true) -}}
+{{- include "aries.checkPeers" (list "networkPolicy.from" $np.from false) -}}
+{{- include "aries.checkPeers" (list "networkPolicy.dns" $np.dns false) -}}
+{{- include "aries.checkPeers" (list "networkPolicy.postgres.to" $np.postgres.to false) -}}
+{{- include "aries.checkPeers" (list "collector.scrapers" .Values.collector.scrapers true) -}}
+{{- range $i, $rule := $np.extraEgress -}}
+{{- include "aries.checkPeers" (list (printf "networkPolicy.extraEgress[%d].to" $i) (get $rule "to" | default list) false) -}}
+{{- end -}}
+{{- range $k, $v := .Values.ingress.annotations -}}
+{{- if not (kindIs "string" $v) -}}
+{{- fail (printf "ingress.annotations.%s is %v, a %s, not a string, which an annotation's value must be: quote it (\"75\"), or give it with --set-string" $k $v (kindOf $v)) -}}
+{{- end -}}
+{{- end -}}
+{{- /* The labels the Service and the NetworkPolicy select ariesd's pods by are the chart's: a podLabels that changed one would leave the policy selecting nothing, and the plain HTTP port open to the whole trusted CIDR. */ -}}
+{{- range $k := list "app.kubernetes.io/name" "app.kubernetes.io/instance" "app.kubernetes.io/component" -}}
+{{- if hasKey $.Values.podLabels $k -}}
+{{- fail (printf "podLabels.%s is the chart's: the Service and the NetworkPolicy select ariesd's pods by it; use a label of your own" $k) -}}
+{{- end -}}
+{{- end -}}
 {{- if and (eq $m "files") (not .Values.tls.secretName) -}}
 {{- fail "tls.secretName is required with tls.mode files: a Secret of type kubernetes.io/tls with tls.crt and tls.key" -}}
 {{- end -}}
@@ -290,6 +304,16 @@ seccompProfile:
 {{- end -}}
 {{- if and .Values.networkPolicy.enforced (not .Values.networkPolicy.proxyFrom) -}}
 {{- fail "networkPolicy.proxyFrom is required with tls.mode proxy: the NetworkPolicyPeers of the proxy's pods, since any pod in tls.proxy.trusted could otherwise claim to be the proxy; on a cluster that enforces no NetworkPolicy, set networkPolicy.enforced: false, and read the warning it prints (docs/deploy/kubernetes.md, Behind a proxy)" -}}
+{{- end -}}
+{{- if ne .Values.service.type "ClusterIP" -}}
+{{- fail (printf "service.type %s with tls.mode proxy would publish ariesd's plain HTTP outside the cluster: use ClusterIP, and reach ariesd through the Ingress (ingress.enabled) or your proxy" .Values.service.type) -}}
+{{- end -}}
+{{- $c := .Values.collector -}}
+{{- if and $c.enabled (eq (int .Values.tls.proxy.port) (int $c.prometheus.port)) -}}
+{{- fail (printf "tls.proxy.port and collector.prometheus.port are both %d: give them two ports" (int $c.prometheus.port)) -}}
+{{- end -}}
+{{- if and $c.enabled $c.prometheus.enabled .Values.networkPolicy.enforced (not $c.scrapers) -}}
+{{- fail "collector.scrapers is required with tls.mode proxy and the Collector's Prometheus port: the NetworkPolicyPeers of the Prometheus that scrapes it, since an empty list admits every pod" -}}
 {{- end -}}
 {{- end -}}
 {{- if and .Values.ingress.enabled (ne $m "proxy") -}}
@@ -326,6 +350,10 @@ seccompProfile:
 {{- end -}}
 {{- if and (not $c.prometheus.enabled) (not $c.otlp.endpoint) -}}
 {{- fail "collector.enabled needs somewhere to send: collector.prometheus.enabled for a Prometheus that scrapes, or collector.otlp.endpoint for a backend that takes OTLP, or both" -}}
+{{- end -}}
+{{- /* A credential in the URL would be in the ConfigMap: refused first, as agenttel.CheckEndpoint refuses one, and the URL is not printed. */ -}}
+{{- if and $c.otlp.endpoint (regexMatch "^[A-Za-z][A-Za-z0-9+.-]*://[^/?#]*@" $c.otlp.endpoint) -}}
+{{- fail "collector.otlp.endpoint carries a user or password before its host, which would be in the ConfigMap: remove it, and give the token in collector.otlp.tokenSecret" -}}
 {{- end -}}
 {{- if and $c.otlp.endpoint (not (hasPrefix "https://" $c.otlp.endpoint)) -}}
 {{- fail (printf "collector.otlp.endpoint %q: want an https:// URL, so that the telemetry is not sent in the clear" $c.otlp.endpoint) -}}
@@ -386,17 +414,49 @@ seccompProfile:
 {{- end }}
 {{- end -}}
 
-{{/* Each NetworkPolicyPeer list's selector labels are strings, as the API server takes them: --set reads true or 1 as a boolean or a number, which the server refuses at apply with an error that names no value. (list NAME PEERS). */}}
+{{/* Each NetworkPolicyPeer list's selector values are strings, as the API server takes them: --set reads true or 1 as a boolean or a number, which the server refuses at apply with an error that names no value. With NARROW, the list admits to a port that must not be open to all, and a peer that selects a whole namespace, the whole cluster or every address is refused: a selector with no matchLabels and no matchExpressions selects everything. (list NAME PEERS NARROW). */}}
 {{- define "aries.checkPeers" -}}
 {{- $name := index . 0 -}}
+{{- $narrow := index . 2 -}}
 {{- range $i, $peer := (index . 1) -}}
+{{- if not (kindIs "map" $peer) -}}
+{{- fail (printf "%s[%d] is %v, not a NetworkPolicyPeer: give podSelector, namespaceSelector or ipBlock" $name $i $peer) -}}
+{{- end -}}
+{{- $narrowed := false -}}
 {{- range $sel := list "podSelector" "namespaceSelector" -}}
-{{- $labels := dig $sel "matchLabels" dict $peer -}}
+{{- $s := get $peer $sel -}}
+{{- if kindIs "map" $s -}}
+{{- $labels := get $s "matchLabels" | default dict -}}
 {{- range $k, $v := $labels -}}
 {{- if not (kindIs "string" $v) -}}
 {{- fail (printf "%s[%d].%s.matchLabels.%s is %v, a %s, not a string, which a label's value must be: quote it in your values file, or give it with --set-string" $name $i $sel $k $v (kindOf $v)) -}}
 {{- end -}}
 {{- end -}}
+{{- $exprs := get $s "matchExpressions" | default list -}}
+{{- range $j, $e := $exprs -}}
+{{- range $v := (get $e "values" | default list) -}}
+{{- if not (kindIs "string" $v) -}}
+{{- fail (printf "%s[%d].%s.matchExpressions[%d].values holds %v, a %s, not a string: quote it in your values file, or give it with --set-string" $name $i $sel $j $v (kindOf $v)) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- if or $labels $exprs -}}
+{{- $narrowed = true -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- $cidr := dig "ipBlock" "cidr" "" $peer | toString -}}
+{{- if $cidr -}}
+{{- if hasSuffix "/0" $cidr -}}
+{{- if $narrow -}}
+{{- fail (printf "%s[%d].ipBlock.cidr %s admits every address: name the proxy's or the scraper's pods by their labels, or their addresses, not /0" $name $i $cidr) -}}
+{{- end -}}
+{{- else -}}
+{{- $narrowed = true -}}
+{{- end -}}
+{{- end -}}
+{{- if and $narrow (not $narrowed) -}}
+{{- fail (printf "%s[%d] selects a whole namespace, the whole cluster or every address, so any pod there could claim to be the proxy or read the figures: give its podSelector, or namespaceSelector, matchLabels or matchExpressions, or a narrower ipBlock (docs/deploy/kubernetes.md, Behind a proxy)" $name $i) -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}
