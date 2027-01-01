@@ -109,8 +109,12 @@ func parseEntry(line string) (entry, error) {
 		if !actionPath.MatchString(e.path) {
 			return entry{}, fmt.Errorf("%s is scoped actions but is not an owner/repo", e.path)
 		}
+	case scopeImages:
+		if !imageRepo.MatchString(e.path) {
+			return entry{}, fmt.Errorf("%s is scoped images but is not an image's repository, in lowercase with no tag or digest", e.path)
+		}
 	default:
-		return entry{}, fmt.Errorf("%s has scope %q, want aries, ariesd, both, relay, tools or actions", e.path, e.scope)
+		return entry{}, fmt.Errorf("%s has scope %q, want aries, ariesd, both, relay, tools, actions or images", e.path, e.scope)
 	}
 	for _, l := range e.licenses {
 		if l == "" {
@@ -178,6 +182,7 @@ example.com/b  both  MIT,Apache-2.0  2026-10-16  two licenses
 example.com/bus  relay  Apache-2.0  2026-10-16  a bus's client, the relay's alone
 example.com/tool  tools  GPL-3.0  2026-10-16  a tool may carry another license
 owner/repo  actions  MIT  2026-10-16  an Action
+quay.io/owner/image  images  Apache-2.0,AGPL-3.0  2026-10-16  an image, which may carry any license
 `)
 	if err != nil {
 		t.Fatalf("parseAllow(good lines) = %v, want no error", err)
@@ -188,8 +193,11 @@ owner/repo  actions  MIT  2026-10-16  an Action
 	if got := good["example.com/b"].licenses; !slices.Equal(got, []string{"MIT", "Apache-2.0"}) {
 		t.Errorf("parseAllow(good lines)[example.com/b].licenses = %q, want MIT and Apache-2.0", got)
 	}
-	if len(good) != 5 {
-		t.Errorf("parseAllow(good lines) has %d entries, want 5", len(good))
+	if len(good) != 6 {
+		t.Errorf("parseAllow(good lines) has %d entries, want 6", len(good))
+	}
+	if got := good["quay.io/owner/image"]; got.scope != scopeImages || got.linked() {
+		t.Errorf("parseAllow(good lines)[quay.io/owner/image] = %+v, want scope images, not linked", got)
 	}
 	if got := good["example.com/bus"]; got.scope != scopeRelay || !got.linked() {
 		t.Errorf("parseAllow(good lines)[example.com/bus] = %+v, want scope relay, linked", got)
@@ -207,6 +215,8 @@ owner/repo  actions  MIT  2026-10-16  an Action
 		{"bad date", "example.com/a  aries  MIT  16 Oct  why\n", "want YYYY-MM-DD"},
 		{"action that is a module", "example.com/a/b  actions  MIT  2026-10-16  why\n", "not an owner/repo"},
 		{"module that is an action", "owner/repo  tools  MIT  2026-10-16  why\n", "not a module path"},
+		{"image with a tag", "postgres:18  images  PostgreSQL  2026-10-16  why\n", "not an image's repository"},
+		{"image with a digest", "postgres@sha256:00  images  PostgreSQL  2026-10-16  why\n", "not an image's repository"},
 		{"listed twice", "example.com/a  aries  MIT  2026-10-16  why\nexample.com/a  both  MIT  2026-10-16  why\n", "deps.allow:2: example.com/a is listed again; line 1"},
 	}
 	for _, tc := range tests {
