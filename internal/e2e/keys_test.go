@@ -271,11 +271,6 @@ func readFile(t *testing.T, path string) string {
 	return string(b)
 }
 
-// TestKeyExpires adds keys with an end by `aries admin key add
-// --expires`, as a duration and as a time: the key signs in by its line
-// of the keys file, which carries the end in UTC, and the list says when
-// each key ends. The end itself is the server tests' (TestKeyEnd…),
-// which move a clock.
 // An Ed25519 key is refused by the real daemon by default (docs/design/
 // pqc.md §5.4, P3 R2), with a fix naming a P-384 key and the setting.
 func TestKeyAddRefusesEd25519(t *testing.T) {
@@ -292,7 +287,7 @@ func TestKeyAddRefusesEd25519(t *testing.T) {
 		t.Fatal(err)
 	}
 	file := filepath.Join(t.TempDir(), "id_ed25519.pub")
-	if err := os.WriteFile(file, append(ssh.MarshalAuthorizedKey(pub)[:len(ssh.MarshalAuthorizedKey(pub))-1], " bob@example.com\n"...), 0o600); err != nil {
+	if err := os.WriteFile(file, []byte(strings.TrimSuffix(string(ssh.MarshalAuthorizedKey(pub)), "\n")+" bob@example.com\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	e := dana.refused(proto.CodeForbidden, "admin", "key", "add", "bob", file)
@@ -301,6 +296,11 @@ func TestKeyAddRefusesEd25519(t *testing.T) {
 	}
 }
 
+// TestKeyExpires adds keys with an end by `aries admin key add
+// --expires`, as a duration and as a time: the key signs in by its line
+// of the keys file, which carries the end in UTC, and the list says when
+// each key ends. The end itself is the server tests' (TestKeyEnd…),
+// which move a clock.
 func TestKeyExpires(t *testing.T) {
 	t.Parallel()
 	w := keysWorld(t, server.Limits{})

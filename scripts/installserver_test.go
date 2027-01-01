@@ -2,9 +2,16 @@ package scripts_test
 
 import (
 	"bytes"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"maps"
+	"math/big"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,6 +21,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ariesworx/aries/internal/version"
 )
@@ -808,6 +816,69 @@ func TestInstallServerCommandsInDocs(t *testing.T) {
 	}
 	if n < 6 {
 		t.Errorf("found %d install-server.sh commands in the guides and the skill, fewer than they give", n)
+	}
+}
+
+// The installer warns of a --cert whose key is P-256, which ariesd
+// serves and warns of at start too (docs/design/pqc.md §5.4), and not of
+// a P-384 one, nor of either under --legacy-signing. It reads the key by
+// openssl, and the test skips without it.
+func TestInstallServerWarnsOfALegacyCert(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("install-server.sh is for Linux")
+	}
+	if _, err := exec.LookPath("openssl"); err != nil {
+		t.Skip("no openssl on PATH")
+	}
+	write := func(t *testing.T, curve elliptic.Curve) (cert, key string) {
+		t.Helper()
+		k, err := ecdsa.GenerateKey(curve, rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "aries.example.com"}, DNSNames: []string{"aries.example.com"},
+			NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour)}
+		der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &k.PublicKey, k)
+		if err != nil {
+			t.Fatal(err)
+		}
+		kb, err := x509.MarshalPKCS8PrivateKey(k)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dir := t.TempDir()
+		cert, key = filepath.Join(dir, "cert.pem"), filepath.Join(dir, "key.pem")
+		if err := os.WriteFile(cert, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(key, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: kb}), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return cert, key
+	}
+	for _, tc := range []struct {
+		name   string
+		curve  elliptic.Curve
+		legacy bool
+		warned bool
+	}{
+		{"P-256", elliptic.P256(), false, true},
+		{"P-256 under --legacy-signing", elliptic.P256(), true, false},
+		{"P-384", elliptic.P384(), false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			cert, key := write(t, tc.curve)
+			args := []string{"--admin", "alice", "--admin-key", "alice.pub", "--cert", cert, "--key", key, "--plan"}
+			if tc.legacy {
+				args = append(args, "--legacy-signing")
+			}
+			code, stderr := runInstallServer(t, args...)
+			if got := strings.Contains(stderr, "has a P-256 or Ed25519 key"); code != 0 || got != tc.warned {
+				t.Errorf("install-server.sh with a %s certificate = exit %d, warned %v, want exit 0 and warned %v:\n%s", tc.name, code, got, tc.warned, stderr)
+			}
+		})
 	}
 }
 

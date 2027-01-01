@@ -1337,7 +1337,7 @@ write_config() {
 					"set transports: $(the_transports) in $config, run systemctl restart ariesd, then run this again (docs/server.md, SSH on and off)" ;;
 			esac
 		fi
-		if [ "${legacy:-0}" = 1 ] && ! grep -Eq '^[[:space:]]+legacy_signing:[[:space:]]*allow[[:space:]]*$' "$config"; then
+		if [ "${legacy:-0}" = 1 ] && ! grep -Eq '^[[:space:]]+legacy_signing:[[:space:]]*["'"'"']?allow["'"'"']?[[:space:]]*(#.*)?$' "$config"; then
 			note "$config does not set crypto: legacy_signing: allow, which --legacy-signing asks for; this run leaves the config file as it is: add it there, then: systemctl restart ariesd"
 		fi
 		if [ "${_have:-[https]}" != "$(the_transports)" ]; then
