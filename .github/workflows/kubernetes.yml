@@ -1,10 +1,14 @@
 name: kubernetes
-# The chart (deploy/helm/aries, docs/deploy/kubernetes.md) installed on a
-# kind cluster of its own and waited on until its exec probes say ready,
-# every night on main, by hand, and on a pull request that changes the
-# chart or what it runs: deploy/helm/ci/kind.sh. Until a release
-# publishes the ariesd image anonymously, the image is built from the
-# checkout and loaded into the node. Not a required check.
+# The evaluator's path on kind, as a person runs it, then the chart's
+# checks (docs/deploy/kubernetes.md, docs/design/kubernetes.md §11, §12):
+# deploy/helm/aries/examples/kind/up.sh --yes makes a kind cluster, the
+# throwaway Postgres, the Secrets and the install, with control init as
+# its pre-install hook, and signs aries in; deploy/helm/ci/kind.sh then
+# checks the probes, a certificate's renewal, the dump before an upgrade,
+# a refused upgrade and a reinstall. Every night on main, by hand, and on
+# a pull request that changes the chart or what it runs. Until a release
+# publishes the ariesd image anonymously, up.sh builds it from the
+# checkout and loads it into the node. Not a required check.
 on:
   schedule:
     - cron: '20 5 * * *'  # every day, 05:20 UTC, after quickstart
@@ -14,14 +18,18 @@ on:
       - deploy/helm/**
       - deploy/docker/ariesd.Dockerfile
       - cmd/ariesd/**
+      - cmd/aries/**
       - internal/server/settings.go
       - .github/workflows/kubernetes.yml
 permissions:
   contents: read
 
 env:
+  # go.mod and go.sum as they are (docs/design/supply-chain.md, §7.4).
+  GOFLAGS: -mod=readonly
   # kind and helm, by version and the SHA-256 of the release's own file
-  # (deps.allow, tools); the node image by digest. A pin left empty
+  # (deps.allow, tools); the node image by digest, which up.sh pins too
+  # (scripts/kubernetes_test.go holds the two equal). A pin left empty
   # fails the job.
   KIND_VERSION: v0.33.0
   KIND_SHA256: aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d
@@ -32,14 +40,19 @@ env:
 jobs:
   kind:
     runs-on: ubuntu-24.04
-    # Building the image, a cluster, Postgres and one start: a few
-    # minutes. This bounds a hang well past it.
-    timeout-minutes: 30
+    # Building the image, a cluster, Postgres, an install, three upgrades
+    # and a reinstall: ten minutes or so. This bounds a hang well past it.
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: kind and helm, pinned by checksum
+      # aries, built from the checkout, as up.sh signs it in.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: kind and helm, pinned by checksum, and aries
         run: |
           set -eu
           for pin in KIND_SHA256 HELM_SHA256 KIND_NODE; do
@@ -48,6 +61,7 @@ jobs:
           done
           bin=$RUNNER_TEMP/bin
           mkdir -p "$bin"
+          go build -o "$bin/aries" ./cmd/aries
           cd "$RUNNER_TEMP"
           curl -fsSLo kind "https://github.com/kubernetes-sigs/kind/releases/download/$KIND_VERSION/kind-linux-amd64"
           echo "$KIND_SHA256  kind" | sha256sum -c -
@@ -57,19 +71,29 @@ jobs:
           tar -xzf helm.tar.gz linux-amd64/helm
           install -m 0755 linux-amd64/helm "$bin/helm"
           echo "$bin" >>"$GITHUB_PATH"
-      - name: The ariesd image from the checkout
+      - name: helm lint
+        run: helm lint deploy/helm/aries -f deploy/helm/aries/examples/kind/values.yaml --set image.digest=sha256:0000000000000000000000000000000000000000000000000000000000000000 --set project.id=00000000-0000-4000-8000-000000000000
+      - name: up.sh --yes
         run: |
-          docker build -q -f deploy/docker/ariesd.Dockerfile \
-            --build-arg VERSION=kind --build-arg "REVISION=$GITHUB_SHA" \
-            -t ariesd-kind:ci .
+          set -o pipefail
+          log=$RUNNER_TEMP/up.log
+          status=0
+          deploy/helm/aries/examples/kind/up.sh --yes --dir "$RUNNER_TEMP/eval" 2>&1 | tee "$log" || status=$?
+          {
+            echo "### kubernetes, up.sh: $([ "$status" = 0 ] && echo passed || echo "failed ($status)")"
+            echo '```'
+            tail -n 40 "$log"
+            echo '```'
+          } >>"$GITHUB_STEP_SUMMARY"
+          exit "$status"
       - name: kind.sh
         run: |
           set -o pipefail
           log=$RUNNER_TEMP/kind.log
           status=0
-          deploy/helm/ci/kind.sh 2>&1 | tee "$log" || status=$?
+          deploy/helm/ci/kind.sh "$RUNNER_TEMP/eval" 2>&1 | tee "$log" || status=$?
           {
-            echo "### kubernetes, kind: $([ "$status" = 0 ] && echo passed || echo "failed ($status)")"
+            echo "### kubernetes, kind.sh: $([ "$status" = 0 ] && echo passed || echo "failed ($status)")"
             echo '```'
             tail -n 20 "$log"
             echo '```'
@@ -78,21 +102,26 @@ jobs:
       - name: What the cluster says, on a failure
         if: failure()
         run: |
-          node=aries-ci-control-plane
-          k() { docker exec "$node" kubectl --kubeconfig /etc/kubernetes/admin.conf "$@" || true; }
+          kind get kubeconfig --name aries-eval >"$RUNNER_TEMP/kubeconfig" 2>/dev/null || exit 0
+          export KUBECONFIG=$RUNNER_TEMP/kubeconfig
+          k() { kubectl "$@" || true; }
           # Bounded: a ReplicaSet whose pods are refused makes a new one
-          # every second, so only the newest three pods and the Job's.
-          k -n aries get deployments,replicasets,jobs,services -o wide
-          k -n aries get pods --sort-by=.metadata.creationTimestamp | tail -n 5
+          # every second, so only the newest pods and the Jobs'.
+          k -n aries get deployments,replicasets,jobs,services,pvc -o wide
+          k -n aries get pods --sort-by=.metadata.creationTimestamp | tail -n 8
           k -n aries get events --sort-by=.lastTimestamp | tail -n 40
-          pods=$(k -n aries get pods -l app.kubernetes.io/instance=aries --sort-by=.metadata.creationTimestamp -o name | tail -n 3)
-          pods="$pods $(k -n aries get pods -l job-name=aries-control-init -o name | tail -n 2)"
+          pods=$(k -n aries get pods -l app.kubernetes.io/instance=aries --sort-by=.metadata.creationTimestamp -o name | tail -n 6)
           for pod in $pods; do
             echo "::group::$pod"
             k -n aries describe "$pod" | head -n 120
             k -n aries logs "$pod" --all-containers --tail=60
             echo "::endgroup::"
           done
-      - name: Delete the cluster
+      - name: down.sh
         if: always()
-        run: kind delete cluster --name aries-ci || true
+        run: |
+          if [ -e "$RUNNER_TEMP/eval/state" ]; then
+            deploy/helm/aries/examples/kind/down.sh --yes --dir "$RUNNER_TEMP/eval"
+          else
+            kind delete cluster --name aries-eval || true
+          fi
