@@ -358,11 +358,10 @@ func TestSignIn(t *testing.T) {
 	if !strings.Contains(w.log.String(), "event=signin.granted") {
 		t.Errorf("the log has no signin.granted line:\n%s", w.log.String())
 	}
-	// The stand-in provider signs ES256, which is reported (PQ-5); the
-	// proofs are ES384, which are not.
-	if log := w.log.String(); !regexp.MustCompile(`event=signin.legacy_alg principal=alice provider=\S+ grant=g-\w+ signed=id_token alg=ES256`).MatchString(log) ||
-		strings.Contains(log, "signed=dpop") {
-		t.Errorf("the log has no signin.legacy_alg line for the provider's ES256 token, or has one for an ES384 proof:\n%s", log)
+	// The stand-in provider signs ES384, and the proofs are ES384:
+	// nothing is logged as legacy.
+	if log := w.log.String(); strings.Contains(log, "signin.legacy_alg") {
+		t.Errorf("the log has a signin.legacy_alg line for an ES384 token and proofs:\n%s", log)
 	}
 	// The audit stream has the binding and the grant, each the person's.
 	for _, ev := range []string{"audit.identity.bind", "audit.signin.grant"} {
@@ -372,15 +371,16 @@ func TestSignIn(t *testing.T) {
 	}
 }
 
-// TestSignInP256: a sign-in an older aries makes with a P-256 key
-// (ES256) is granted and connects, until R2 refuses it
-// (docs/design/pqc.md §5.4), and is logged by its principal, provider
-// and sign-in, so that the operator finds whom to have sign in again:
+// TestSignInP256: under crypto: legacy_signing: allow, a sign-in an
+// older aries makes with a P-256 key (ES256), at a provider that signs
+// ES256, is granted and connects (docs/design/pqc.md §5.4, P3 R2), and
+// is logged by its principal, provider and sign-in, so that the
+// operator finds whom to have sign in again and which provider to move:
 // at its grant, and then at most once a legacyWindow at its
 // connections, which an agent makes for every tool call.
 func TestSignInP256(t *testing.T) {
 	t.Parallel()
-	w := newSignInWorld(t, nil)
+	w := newSignInWorldOf(t, []oidctest.Option{oidctest.ES256()}, Limits{}, nil, nil, nil, func(c *Config) { c.LegacySigning = true })
 	a := newAttempt(t)
 	k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -388,6 +388,9 @@ func TestSignInP256(t *testing.T) {
 	}
 	a.key = k
 	ans := w.mustSignIn(t, a)
+	if !regexp.MustCompile(`event=signin.legacy_alg principal=alice provider=\S+ grant=` + regexp.QuoteMeta(ans.Grant) + ` signed=id_token alg=ES256`).MatchString(w.log.String()) {
+		t.Errorf("the log has no signin.legacy_alg line for the provider's ES256 token:\n%s", w.log.String())
+	}
 	line := regexp.MustCompile(`level=WARN .*event=signin.legacy_alg principal=alice provider=\S+ grant=` + regexp.QuoteMeta(ans.Grant) + ` signed=dpop alg=ES256`)
 	if n := len(line.FindAllString(w.log.String(), -1)); n != 1 {
 		t.Errorf("the log has %d signin.legacy_alg lines for the ES256 proof at the grant, want 1:\n%s", n, w.log.String())
@@ -396,7 +399,7 @@ func TestSignInP256(t *testing.T) {
 		t.Helper()
 		c, perr := w.connectWith(t, a, ans.AccessToken, "")
 		if perr != nil {
-			t.Fatalf("connect with a P-256 sign-in = %v, want it accepted until R2", perr)
+			t.Fatalf("connect with a P-256 sign-in = %v, want it accepted under crypto: legacy_signing: allow", perr)
 		}
 		if wel := helloAs(t, c, proto.CLISession); wel.Err != nil || wel.Principal != "alice" {
 			t.Fatalf("the welcome = %+v, %v; want alice's", wel, wel.Err)
@@ -417,11 +420,68 @@ func TestSignInP256(t *testing.T) {
 	}
 }
 
+// By default (docs/design/pqc.md §5.4, P3 R2) the server refuses what
+// signs with P-256, each with a fix: a DPoP proof signed ES256 at the
+// token endpoint and at /v1/connect, by a sign-in made before, whose
+// holder signs in again; and a provider's ID token signed ES256 (PQ-5),
+// logged by the provider for the operator, whom the person asks.
+func TestSignInLegacyRefused(t *testing.T) {
+	t.Parallel()
+	p256 := func(t *testing.T) *ecdsa.PrivateKey {
+		t.Helper()
+		k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return k
+	}
+	t.Run("a P-256 proof at the token endpoint", func(t *testing.T) {
+		t.Parallel()
+		w := newSignInWorld(t, nil)
+		a := newAttempt(t)
+		a.key = p256(t)
+		ans := w.signIn(t, a)
+		if ans.Status != http.StatusBadRequest || ans.Error != "invalid_dpop_proof" || proto.Code(ans.Code) != proto.CodeAuth ||
+			!strings.Contains(ans.Description, "signed ES256") || !strings.Contains(ans.Fix, "aries login") || !strings.Contains(ans.Fix, "crypto: legacy_signing: allow") {
+			t.Errorf("a sign-in proved by a P-256 key = %+v; want invalid_dpop_proof, with a fix to sign in again", ans)
+		}
+	})
+	t.Run("a P-256 sign-in at /v1/connect", func(t *testing.T) {
+		t.Parallel()
+		w := newSignInWorld(t, nil)
+		w.mustSignIn(t, newAttempt(t)) // binds alice's identity
+		a := newAttempt(t)
+		a.key = p256(t)
+		tok := rand.Text() + rand.Text()
+		if _, err := w.ctl.SignIn(t.Context(), store.SignIn{Provider: "corp", Issuer: w.iss.URL, Subject: "00000000-0000-4000-8000-00000000a11c",
+			Address: "alice@example.com", Verified: true, ClientID: ClientCLI, Scopes: []string{"cli", "mcp"}, JKT: dpop.Thumbprint(&a.key.PublicKey),
+			Resource: w.url, Flow: store.FlowLoopback, Machine: "laptop", Lifetime: time.Hour, TokenHash: hashOf(tok)}); err != nil {
+			t.Fatal(err)
+		}
+		_, perr := w.connectWith(t, a, tok, "")
+		if perr == nil || perr.Code != proto.CodeAuth || !strings.Contains(perr.Message, "signed ES256") || !strings.Contains(perr.Fix, "aries login") {
+			t.Errorf("connect with a P-256 sign-in = %v; want refused, with a fix to sign in again", perr)
+		}
+	})
+	t.Run("a provider that signs ES256", func(t *testing.T) {
+		t.Parallel()
+		w := newSignInWorldOf(t, []oidctest.Option{oidctest.ES256()}, Limits{}, nil, nil, nil, nil)
+		ans := w.signIn(t, newAttempt(t))
+		if ans.Status != http.StatusForbidden || proto.Code(ans.Code) != proto.CodeForbidden || !strings.Contains(ans.Description, "signed its token ES256") ||
+			!strings.Contains(ans.Fix, "RS256 or ES384") || !strings.Contains(ans.Fix, "crypto: legacy_signing: allow") {
+			t.Errorf("a sign-in at a provider that signs ES256 = %+v; want forbidden, with a fix naming RS256 or ES384 and the setting", ans)
+		}
+		if !regexp.MustCompile(`event=signin.legacy_alg principal="" provider=corp grant="" signed=id_token alg=ES256`).MatchString(w.log.String()) {
+			t.Errorf("the log has no signin.legacy_alg line naming the provider:\n%s", w.log.String())
+		}
+	})
+}
+
 // A provider that signs ES384, with a sign-in proving ES384, logs no
 // signin.legacy_alg line at all.
 func TestSignInES384Provider(t *testing.T) {
 	t.Parallel()
-	w := newSignInWorldOf(t, []oidctest.Option{oidctest.ES384()}, Limits{}, nil, nil, nil, nil)
+	w := newSignInWorldOf(t, nil, Limits{}, nil, nil, nil, nil)
 	a := newAttempt(t)
 	ans := w.mustSignIn(t, a)
 	c, perr := w.connectWith(t, a, ans.AccessToken, "")
@@ -690,14 +750,32 @@ func TestMetricsOfTokens(t *testing.T) {
 	if _, resp, err := wsDial(t, w.url, w.pool, http.Header{"Authorization": {"Bearer " + tok}}); err == nil || resp == nil {
 		t.Errorf("a DPoP token presented as Bearer = %v; want a refusal", err)
 	}
+	// A sign-in bound to a P-256 key, made before P3 R2, is refused at
+	// /v1/connect and counted as dpop_alg.
+	old := newAttempt(t)
+	k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old.key = k
+	oldTok := rand.Text() + rand.Text()
+	if _, err := w.ctl.SignIn(t.Context(), store.SignIn{Provider: "corp", Issuer: w.iss.URL, Subject: "00000000-0000-4000-8000-00000000a11c",
+		Address: "alice@example.com", Verified: true, ClientID: ClientCLI, Scopes: []string{"cli", "mcp"}, JKT: dpop.Thumbprint(&k.PublicKey),
+		Resource: w.url, Flow: store.FlowLoopback, Machine: "laptop", Lifetime: time.Hour, TokenHash: hashOf(oldTok)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, perr := w.connectWith(t, old, oldTok, ""); perr == nil {
+		t.Error("connect with a P-256 sign-in was not refused")
+	}
 	checkSoon(t, m, []want{
+		{"aries.https.tokens", []string{"result", "dpop_alg"}, 1},
 		{"aries.https.tokens", []string{"result", "ok"}, 1},
 		{"aries.https.tokens", []string{"result", "dpop_missing"}, 1},
 		{"aries.https.tokens", []string{"result", "dpop_replayed"}, 1},
 		{"aries.https.tokens", []string{"result", "dpop_key"}, 1},
 		{"aries.https.tokens", []string{"result", "token_unknown"}, 1},
 		{"aries.https.tokens", []string{"result", "token_scheme"}, 1},
-		{"aries.https.upgrades", []string{"result", "refused", "reason", "token"}, 5},
+		{"aries.https.upgrades", []string{"result", "refused", "reason", "token"}, 6},
 		{"aries.https.upgrades", []string{"result", "ok", "reason", "none"}, 1},
 		{"aries.https.key_proofs", []string{"result", "ok"}, 0},
 	})

@@ -77,7 +77,8 @@ func TestNewKey(t *testing.T) {
 		algs []string
 		want elliptic.Curve
 	}{
-		{"what this server advertises", Algs(), elliptic.P384()},
+		{"what this server advertises", Algs(false), elliptic.P384()},
+		{"what it advertises under legacy_signing: allow", Algs(true), elliptic.P384()},
 		{"ES384 alone", []string{jose.AlgES384}, elliptic.P384()},
 		{"ES384 after ES256", []string{jose.AlgES256, jose.AlgES384}, elliptic.P384()},
 		{"an older server, ES256 alone", []string{jose.AlgES256}, elliptic.P256()},
@@ -95,15 +96,48 @@ func TestNewKey(t *testing.T) {
 	if _, err := NewKeyFor([]string{"EdDSA"}); err == nil {
 		t.Error(`NewKeyFor(["EdDSA"]) = nil error, want a refusal: aries signs ES384 or ES256`)
 	}
-	algs := Algs()
+	if algs := Algs(false); len(algs) != 1 || algs[0] != jose.AlgES384 {
+		t.Errorf("Algs(false) = %q, want ES384 alone: ES256 is refused by default (pqc.md §5.4, P3 R2)", algs)
+	}
+	algs := Algs(true)
 	if len(algs) != 2 || algs[0] != jose.AlgES384 || algs[1] != jose.AlgES256 {
-		t.Errorf("Algs() = %q, want ES384 before ES256", algs)
+		t.Errorf("Algs(true) = %q, want ES384 before ES256", algs)
 	}
 	// Each call is a new slice: a caller that changes one changes no
 	// other's.
 	algs[0] = "none"
-	if Algs()[0] != jose.AlgES384 {
+	if Algs(true)[0] != jose.AlgES384 {
 		t.Error("Algs() returned a slice another caller changed")
+	}
+}
+
+// Accepted refuses a proof Check passed whose algorithm the server does
+// not advertise: ES256 by default.
+func TestAccepted(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		key    *ecdsa.PrivateKey
+		legacy bool
+		ok     bool
+	}{
+		{"ES384", newKey(t), false, true},
+		{"ES256, refused by default", p256Key(t), false, false},
+		{"ES256 under legacy_signing: allow", p256Key(t), true, true},
+		{"ES384 under legacy_signing: allow", newKey(t), true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			v, err := Check(proof(t, tc.key, "GET", connect, token, t0), "GET", []string{connect}, token, t0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = Accepted(v, Algs(tc.legacy))
+			e, _ := errors.AsType[*Error](err)
+			if (err == nil) != tc.ok || (err != nil && (e == nil || e.Reason != ReasonAlg || !strings.Contains(err.Error(), "ES256"))) {
+				t.Errorf("Accepted(%s, legacy %v) = %v; want ok %v, else a refusal of reason alg naming ES256", v.Alg, tc.legacy, err, tc.ok)
+			}
+		})
 	}
 }
 

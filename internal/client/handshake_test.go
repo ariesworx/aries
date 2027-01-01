@@ -25,6 +25,9 @@ type welcomer struct {
 	port    int
 	hostKey string
 	answer  func(hello *proto.Frame) *proto.Frame
+	// legacy has dialPinned set crypto: legacy_signing: allow, which
+	// takes an Ed25519 or P-256 host key.
+	legacy bool
 
 	mu     sync.Mutex
 	hellos []proto.Frame // every hello, in the order they came
@@ -33,12 +36,7 @@ type welcomer struct {
 
 func newWelcomer(t *testing.T, answer func(hello *proto.Frame) *proto.Frame) *welcomer {
 	t.Helper()
-	host := newKeyPair(t)
-	signer, err := ssh.NewSignerFromKey(host.priv)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return newWelcomerKeys(t, answer, signer)
+	return newWelcomerKeys(t, answer, hostSigner(t, "p384"))
 }
 
 // newWelcomerKeys is newWelcomer with the host keys given, as an sshd
@@ -129,6 +127,9 @@ func (w *welcomer) dialPinned(t *testing.T, hostKeys ...string) (*Conn, error) {
 	t.Helper()
 	cfg := &Config{Project: testProject, Key: "id", Root: t.TempDir()}
 	cfg.Server.Host, cfg.Server.Port, cfg.Server.User, cfg.Server.HostKeys = "127.0.0.1", w.port, "aries", hostKeys
+	if w.legacy {
+		cfg.Crypto.LegacySigning = proto.LegacySigningAllow
+	}
 	newKeyPair(t).write(t, cfg.Root, "id", "", false)
 	c, err := Dial(t.Context(), cfg, Options{Timeout: patience, Getenv: noEnv,
 		UserHomeDir: func() (string, error) { return cfg.Root, nil }})

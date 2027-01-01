@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"golang.org/x/crypto/ssh"
+
 	"github.com/ariesworx/aries/internal/proto"
 	"github.com/ariesworx/aries/internal/store"
 )
@@ -58,7 +60,7 @@ func TestPlantedKeyIsShownBeforeItReachesAnotherProject(t *testing.T) {
 		t.Fatalf("member.set victor carries %+v, want his one key", set.Carried)
 	}
 	k := set.Carried[0]
-	if k.Fingerprint != planted.Fingerprint || k.Type != "ssh-ed25519" || k.Comment != "alice-second@example.com" || k.AddedBy != "alice" || k.AddedAt.IsZero() || k.AdderAdministers {
+	if k.Fingerprint != planted.Fingerprint || k.Type != ssh.KeyAlgoECDSA384 || k.Comment != "alice-second@example.com" || k.AddedBy != "alice" || k.AddedAt.IsZero() || k.AdderAdministers {
 		t.Errorf("the key shown to erin = %+v; want fingerprint %s, its type and comment, added by alice, when, and that alice does not administer b", k, planted.Fingerprint)
 	}
 	if after := seq(); after != before {

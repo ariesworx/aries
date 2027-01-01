@@ -21,7 +21,7 @@ hand. Read references/remote.md first.
 | Resources | `nproc`, `free -m`, `df -h / /var/lib` | 2 GB of memory or more, room for the data | docs/server.md#sizing-postgres |
 | No Postgres in the way | `pg_lsclusters` (absent on a fresh machine is fine) | None, or one cluster of 16 or newer, which the installer uses as it is | docs/server.md#1-install-postgres |
 | The clock | `timedatectl` | `System clock synchronized: yes` | docs/server.md#keep-the-clock-synchronized |
-| DNS | `getent hosts aries.example.com` on the workstation; `hostname -f` on the server | The name clients will use resolves to this machine; with ACME, the ACME server must reach its port 443 too | docs/server.md#certificates |
+| DNS | `getent hosts aries.example.com` on the workstation; `hostname -f` on the server | The name clients will use resolves to this machine; with ACME, under `--legacy-signing`, the ACME server must reach its port 443 too | docs/server.md#certificates |
 | Ports | `ss -ltn` | Nothing on the HTTPS listener's port (443 by default), and nothing else of Aries's yet; sshd on your own port, for your path in | docs/server.md#the-https-listener |
 | Not set up some other way | `test -e /etc/aries/ariesd.yaml; echo $?`, `command -v ariesd` | Nothing, on a fresh machine | docs/server.md#with-the-installer ("It refuses") |
 | AppArmor, if wanted | `test -d /sys/kernel/security/apparmor && command -v apparmor_parser aa-exec` | Both | docs/server.md#confine-ariesd-with-apparmor |
@@ -42,7 +42,8 @@ Agree each with the operator, and write them into the record:
 | `--enable-ssh` | Only if the team reaches the server over SSH, IAP included (docs/server.md#ssh-on-and-off) |
 | `--disable-ssh` | Only to turn SSH off on a server that served it, once `transports:` no longer names `ssh` and ariesd was restarted (docs/server.md#ssh-on-and-off) |
 | `--url URL`, `--listen ADDR` | Only where clients use another URL than `https://HOST`, or the listener another port than 443 |
-| `--tls MODE` | `acme`, `files` or `proxy`, in place of the profile's (docs/server.md#certificates) |
+| `--tls MODE` | `files` or `proxy`, in place of the profile's; `acme` only with `--legacy-signing`, its certificates being P-256 (docs/server.md#certificates) |
+| `--legacy-signing` | Takes an Ed25519 or P-256 `--admin-key` and `--tls acme`, and writes `crypto: legacy_signing: allow`, which a release by 31 March 2027 removes (docs/server.md#moving-off-ed25519-and-p-256) |
 | `--cert FILE`, `--key FILE` | With `files`: the certificate and its key, files on the server the operator put there. The key is a secret: you never read, copy or print it; the installer copies it to a 0600 file and never shows it |
 | `--acme-email ADDR`, `--acme-directory URL` | With `acme`: an address the ACME server may write to; an internal ACME server, on a site with no route out |
 | `--trusted ADDRS` | With `proxy`: the proxy's addresses (docs/server.md#behind-a-proxy) |
@@ -61,7 +62,13 @@ must print 0. Never open the file beside it.
 
 ## 3. Copy, then read
 
-1. Copy the key: `scp -o BatchMode=yes alice.pub HOST:`.
+1. Copy the key: `scp -o BatchMode=yes alice.pub HOST:`. It is P-384
+   (`ssh-keygen -t ecdsa -b 384`): the installer refuses an Ed25519 or
+   P-256 one without `--legacy-signing` (docs/server.md#moving-off-ed25519-and-p-256).
+   The operator puts the certificate and its key, P-384 or ML-DSA, on the
+   server as `cert.pem` and `key.pem` themselves: the default profile
+   serves them in files mode, and you never handle a private key
+   (docs/server.md#moving-off-acme).
 2. Fetch the installer on the server, as the guide does:
    `curl -fsSLO https://raw.githubusercontent.com/ariesworx/aries/main/install-server.sh`,
    then `sha256sum install-server.sh`. Offer the operator the script to
@@ -72,7 +79,7 @@ must print 0. Never open the file beside it.
 First the plan, which reads the options alone and changes nothing:
 
 ```sh
-ssh -o BatchMode=yes HOST -- sh install-server.sh --admin alice --admin-key alice.pub --host aries.example.com --plan
+ssh -o BatchMode=yes HOST -- sh install-server.sh --admin alice --admin-key alice.pub --host aries.example.com --cert cert.pem --key key.pem --plan
 ```
 
 Show it: the transports, the URL, the TLS mode, and the files it would
@@ -81,7 +88,7 @@ if the operator wanted SSH, stop and agree `--enable-ssh`. Then the dry
 run:
 
 ```sh
-ssh -o BatchMode=yes HOST -- sudo -n sh install-server.sh --admin alice --admin-key alice.pub --host aries.example.com --version vX.Y.Z --dry-run
+ssh -o BatchMode=yes HOST -- sudo -n sh install-server.sh --admin alice --admin-key alice.pub --host aries.example.com --cert cert.pem --key key.pem --version vX.Y.Z --dry-run
 ```
 
 Show the output. Check: steps 1 to 13 as the guide's table lists them;
@@ -143,7 +150,7 @@ Each is a change: show it, and wait for a yes (docs/server.md#with-the-installer
 | The keys file, with SSH on | `sudo -n stat -c '%a %U' /var/lib/aries/.ssh/aries_keys` | `600 aries` |
 | sshd reads it, with SSH on | `sudo -n sshd -T -C user=aries \| grep -i authorizedkeysfile` | `.ssh/aries_keys .ssh/authorized_keys` |
 | Confined, with `--apparmor` | `sudo -n cat /proc/"$(systemctl show ariesd -p MainPID --value)"/attr/current` | `ariesd-serve (enforce)`, or `ariesd-serve//&unconfined (enforce)` on 26.04 |
-| The host keys, with SSH on | `ssh-keygen -lf /etc/ssh/ssh_host_ecdsa384_key.pub` and `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` | The fingerprints the operator verified, and the ones in `.aries.yaml`'s `host_keys`, P-384 first; on a server set up before R1, Ed25519 alone under `host_key` |
+| The host keys, with SSH on | `ssh-keygen -lf /etc/ssh/ssh_host_ecdsa384_key.pub` and `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` | The fingerprints the operator verified, and the ones in `.aries.yaml`'s `host_keys`, P-384 first; on a server set up before R1, Ed25519 alone under `host_key`, which this release's `aries` refuses unless `.aries.yaml` sets `crypto: legacy_signing: allow` |
 
 Then, on the workstation, with the operator's approval to write the file
 into their repository: save the printed `.aries.yaml` at the

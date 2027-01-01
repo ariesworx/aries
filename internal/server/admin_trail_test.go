@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"golang.org/x/crypto/ssh"
+
 	"github.com/ariesworx/aries/internal/proto"
 	"github.com/ariesworx/aries/internal/store"
 )
@@ -78,7 +80,7 @@ func TestWhatADisabledAdminAddedIsFoundAndRemoved(t *testing.T) {
 	for _, k := range keys.Keys {
 		fps = append(fps, k.Fingerprint)
 		whose = append(whose, k.Principal)
-		if k.AddedBy != "dana" || k.AddedAt.IsZero() || k.Type != "ssh-ed25519" {
+		if k.AddedBy != "dana" || k.AddedAt.IsZero() || k.Type != ssh.KeyAlgoECDSA384 {
 			t.Errorf("a key dana added = %+v, want who added it, when, and its type", k)
 		}
 	}

@@ -55,10 +55,7 @@ func (c *fullConn) Close() error {
 // and the client's end of that connection.
 func bridgedConn(t *testing.T) (*Conn, *fullConn) {
 	t.Helper()
-	signer, err := ssh.NewSignerFromKey(newKeyPair(t).priv)
-	if err != nil {
-		t.Fatal(err)
-	}
+	signer := hostSigner(t, "p384")
 	sc := &ssh.ServerConfig{NoClientAuth: true}
 	sc.AddHostKey(signer)
 	l, err := net.Listen("tcp", "127.0.0.1:0")

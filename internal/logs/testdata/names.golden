@@ -45,6 +45,7 @@ event conn.read_failed
 event conn.write_failed
 event control.index_stale
 event control.reload_failed
+event crypto.legacy_signing_allowed
 event crypto.profile_proxy
 event crypto.profile_ssh
 event daemon.reload
@@ -110,6 +111,7 @@ event telemetry.on
 event telemetry.scrape_failed
 event telemetry.sdk_error
 event telemetry.stop_failed
+event tls.cert_legacy_key
 event tls.cert_reload_failed
 event tls.cert_reloaded
 event tls.key_exchange_any

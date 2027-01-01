@@ -75,7 +75,7 @@ func TestResolveSettingsHTTPS(t *testing.T) {
 		}},
 		{name: "refusing the v1 key proof", body: files + "  refuse_key_proof_v1: true\n",
 			check: func(s Settings) bool { return s.HTTPS.RefuseKeyProofV1 }},
-		{name: "acme", body: "https:\n  listen: \":443\"\n  public_urls: [https://aries.example.com]\n  tls:\n    mode: acme\n    acme:\n      domains: [aries.example.com]\n      email: ops@example.com\n",
+		{name: "acme", body: "crypto:\n  legacy_signing: allow\nhttps:\n  listen: \":443\"\n  public_urls: [https://aries.example.com]\n  tls:\n    mode: acme\n    acme:\n      domains: [aries.example.com]\n      email: ops@example.com\n",
 			check: func(s Settings) bool {
 				return s.HTTPS.TLS.ACME.Cache == DefaultACMECache && slices.Equal(s.HTTPS.TLS.ACME.Domains, []string{"aries.example.com"})
 			}},
@@ -105,8 +105,8 @@ func TestResolveSettingsHTTPS(t *testing.T) {
 		{name: "an unknown mode", body: strings.Replace(files, "mode: files", "mode: magic", 1), err: `"magic"`},
 		{name: "files without a key", body: strings.Replace(files, "      key: /etc/aries/tls/key.pem\n", "", 1), err: "key"},
 		{name: "files with a relative cert", body: strings.Replace(files, "cert: /etc/aries/tls/cert.pem", "cert: cert.pem", 1), err: "absolute"},
-		{name: "acme without a domain", body: "https:\n  listen: \":443\"\n  public_urls: [https://aries.example.com]\n  tls:\n    mode: acme\n", err: "domains"},
-		{name: "acme with a directory not https", body: "https:\n  listen: \":443\"\n  public_urls: [https://aries.example.com]\n  tls:\n    mode: acme\n    acme:\n      domains: [aries.example.com]\n      directory: http://ca.example.com/dir\n", err: "directory"},
+		{name: "acme without a domain", body: "crypto:\n  legacy_signing: allow\nhttps:\n  listen: \":443\"\n  public_urls: [https://aries.example.com]\n  tls:\n    mode: acme\n", err: "domains"},
+		{name: "acme with a directory not https", body: "crypto:\n  legacy_signing: allow\nhttps:\n  listen: \":443\"\n  public_urls: [https://aries.example.com]\n  tls:\n    mode: acme\n    acme:\n      domains: [aries.example.com]\n      directory: http://ca.example.com/dir\n", err: "directory"},
 		{name: "proxy with no one trusted", body: "https:\n  listen: 127.0.0.1:8443\n  public_urls: [https://aries.example.com]\n  tls:\n    mode: proxy\n", err: "trusted"},
 		{name: "proxy trusting a name", body: "https:\n  listen: 127.0.0.1:8443\n  public_urls: [https://aries.example.com]\n  tls:\n    mode: proxy\n    proxy:\n      trusted: [proxy.example.com]\n", err: "proxy.example.com"},
 		{name: "an unknown TLS version", body: strings.Replace(files, "    mode: files\n", "    mode: files\n    min_version: \"1.1\"\n", 1), err: "min_version"},

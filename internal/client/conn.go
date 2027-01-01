@@ -3,6 +3,7 @@ package client
 import (
 	"bytes"
 	"context"
+	"crypto/elliptic"
 	"crypto/tls"
 	"encoding/base64"
 	"encoding/json"
@@ -137,9 +138,13 @@ type Conn struct {
 	// kexNotice is the key exchange's warning, or "" (kexWarning), which
 	// Notices gives prime.
 	kexNotice string
-	enc       *proto.Encoder
-	dec       *proto.Decoder
-	stderr    *capBuffer
+	// legacyNotice is what crypto: legacy_signing: allow let this
+	// connection take, an Ed25519 or P-256 host key or a P-256 DPoP key,
+	// or "" (legacyWarning).
+	legacyNotice string
+	enc          *proto.Encoder
+	dec          *proto.Decoder
+	stderr       *capBuffer
 	// kill closes the transport, ending the reader and any call.
 	kill   func() error
 	onPush func(proto.Push)
@@ -307,6 +312,9 @@ func Dial(ctx context.Context, cfg *Config, opts Options) (*Conn, error) {
 	// shown: the server showed its host key, so a connection it ends
 	// after that was not turned away before the handshake.
 	var shown bool
+	// legacyType is the host key's type when crypto: legacy_signing:
+	// allow let it past, Ed25519 or P-256.
+	var legacyType string
 	sc := &ssh.ClientConfig{
 		Config:            ssh.Config{KeyExchanges: sshKeyExchanges(cfg.SSHKeyExchange())},
 		User:              cfg.Server.User,
@@ -320,6 +328,15 @@ func Dial(ctx context.Context, cfg *Config, opts Options) (*Conn, error) {
 			if pinned := cfg.Pinned(); !slices.Contains(pinned, got) {
 				hostKeyErr = hostKeyMismatch(cfg.Server.Host, key, pinned)
 				return hostKeyErr
+			}
+			// Pinned is not enough for a type refused by default: the
+			// fingerprint says nothing of the type (docs/design/pqc.md
+			// §5.4, P3 R2).
+			if hostKeyErr = legacyHostKey(cfg.Server.Host, key, cfg.AllowLegacySigning()); hostKeyErr != nil {
+				return hostKeyErr
+			}
+			if legacyKey(key.Type()) {
+				legacyType = key.Type()
 			}
 			return nil
 		},
@@ -394,8 +411,40 @@ func Dial(ctx context.Context, cfg *Config, opts Options) (*Conn, error) {
 		c.keyExchange = m.Algorithms().KeyExchange
 	}
 	c.kexNotice = kexNote.Text
+	if legacyType != "" {
+		w := legacyWarning(TransportSSH, far, fmt.Sprintf("the server's host key is %s", legacyType),
+			"have the server's admin add a P-384 host key (docs/server.md, Adding a P-384 host key), then pin its fingerprint in server.host_keys")
+		opts.warn(w)
+		c.legacyNotice = w.Text
+	}
 	return c, nil
 }
+
+// legacyProfile is the Warning.Profile of legacyWarning's warnings,
+// which keeps their once-a-day record apart from the key exchange's.
+const legacyProfile = "legacy_signing"
+
+// legacyWarning is the warning of what crypto: legacy_signing: allow let
+// a connection to far take, what, and the fix that moves off it.
+func legacyWarning(transport, far, what, fix string) Warning {
+	return Warning{Transport: transport, Server: far, Profile: legacyProfile,
+		Text: fmt.Sprintf("%s, Ed25519 or P-256, which aries takes only under crypto: legacy_signing: allow in %s; a release by %s removes the setting; fix: %s",
+			what, ConfigFile, proto.LegacySigningRemoval, fix)}
+}
+
+// legacyKey reports whether t, an SSH key's type, signs with Ed25519 or
+// P-256, which aries refuses by default (docs/design/pqc.md §5.4).
+func legacyKey(t string) bool { return t == ssh.KeyAlgoED25519 || t == ssh.KeyAlgoECDSA256 }
+
+// LegacyKeyType reports whether t, an SSH key's type, signs with Ed25519
+// or P-256, which a server of P3 R2 or later refuses unless its operator
+// sets crypto: legacy_signing: allow: what aries doctor warns of.
+func LegacyKeyType(t string) bool { return legacyKey(t) }
+
+// LegacyDPoP reports whether s's DPoP key is P-256 (ES256), which aries
+// and a server of P3 R2 or later refuse unless crypto: legacy_signing:
+// allow takes it.
+func (s *SignIn) LegacyDPoP() bool { return s.Key != nil && s.Key.Curve == elliptic.P256() }
 
 // kexWarning is the warning of a connection to far over transport that
 // negotiated kex under cfg's policy, and true, or false when there is
@@ -761,6 +810,9 @@ func (c *Conn) Notices(clientVersion string) []string {
 	if c.kexNotice != "" {
 		out = append(out, c.kexNotice)
 	}
+	if c.legacyNotice != "" {
+		out = append(out, c.legacyNotice)
+	}
 	return out
 }
 
@@ -934,6 +986,10 @@ type KeyInfo struct {
 	Source      string `json:"source"`
 	Path        string `json:"path,omitempty"`
 	By          string `json:"chosen_by,omitempty"`
+	// Type is the key's SSH type (ecdsa-sha2-nistp384, ssh-ed25519):
+	// what aries doctor warns of when a server refuses it by default
+	// (docs/design/pqc.md §5.4).
+	Type string `json:"type,omitempty"`
 }
 
 // Configured reports whether the key is the one EnvPrivateKey holds, or
@@ -1026,7 +1082,7 @@ func (id *identity) used() KeyInfo {
 func (id *identity) add(s ssh.Signer, source, path, by string) {
 	i := int32(len(id.signers)) //nolint:gosec // a handful of keys
 	id.signers = append(id.signers, noteSigner(s, func() { id.signed.Store(i) }))
-	id.keys = append(id.keys, KeyInfo{Fingerprint: ssh.FingerprintSHA256(s.PublicKey()), Source: source, Path: path, By: by})
+	id.keys = append(id.keys, KeyInfo{Fingerprint: ssh.FingerprintSHA256(s.PublicKey()), Source: source, Path: path, By: by, Type: s.PublicKey().Type()})
 }
 
 // has reports whether pub is among the keys to offer.

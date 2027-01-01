@@ -3,8 +3,9 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/ed25519"
-	"crypto/sha256"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/sha512"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -147,12 +148,23 @@ func (s *site) control(t *testing.T) *store.Control {
 	return c
 }
 
+// seedKey is an invented P-384 key, the type the server takes by
+// default (docs/design/pqc.md §5.4), the same for the same seed: its
+// scalar is a hash of the seed.
+func seedKey(seed string) *ecdsa.PrivateKey {
+	for i := 0; ; i++ {
+		sum := sha512.Sum384(fmt.Appendf(nil, "p384 %d %s", i, seed))
+		if k, err := ecdsa.ParseRawPrivateKey(elliptic.P384(), sum[:]); err == nil {
+			return k
+		}
+	}
+}
+
 // pubKey returns an invented public key in authorized_keys form, the
 // same for the same seed, and its fingerprint.
 func pubKey(t *testing.T, seed string) (line, fingerprint string) {
 	t.Helper()
-	sum := sha256.Sum256([]byte(seed))
-	pub, err := ssh.NewPublicKey(ed25519.NewKeyFromSeed(sum[:]).Public())
+	pub, err := ssh.NewPublicKey(&seedKey(seed).PublicKey)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -109,7 +109,14 @@ func (a *authServer) exchange(rw http.ResponseWriter, r *http.Request) {
 		oauthError(rw, http.StatusBadRequest, "invalid_dpop_proof", proto.Errf(proto.CodeAuth, "run `aries login --workload` again; check this machine's clock", err.Error()))
 		return
 	}
+	if perr := a.legacyProof(r, proof, "run `aries login --workload` again"); perr != nil {
+		oauthError(rw, http.StatusBadRequest, "invalid_dpop_proof", perr)
+		return
+	}
 	p, claims, perr := a.verifyWorkload(r.Context(), subject, proof.JKT)
+	if perr == nil {
+		perr = a.legacyToken(r.Context(), "workload_token", claims.Alg, p.Name())
+	}
 	if perr != nil {
 		name := ""
 		if p != nil {

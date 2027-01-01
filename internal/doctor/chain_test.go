@@ -454,6 +454,9 @@ func TestCredentialStep(t *testing.T) {
 			writeFile(t, f.home, ".ssh/notes", "not a key\n")
 		}, check{status: Fail, found: []string{"no credential here", strconv.Quote(filepath.Join("~", ".ssh", "aries_cloud")) + " is a private key that nothing names"},
 			not: []string{"aries_cloud.pub", "notes", "BEGIN"}, fixes: []string{"person stop", "person stop", "person stop"}}},
+		{"an Ed25519 key, refused by default (pqc.md §5.4, P3 R2)", func(t *testing.T, f *fixture, _ *server) {
+			newEd25519Key(t, filepath.Join(f.repo, "id_ed25519"))
+		}, check{status: Warn, found: []string{"a ssh-ed25519 key, which a server refuses unless it sets crypto: legacy_signing: allow"}, fixes: []string{"person stop"}}},
 		{"ARIES_KEY set is never read", func(_ *testing.T, f *fixture, _ *server) {
 			f.env["ARIES_KEY"] = "-----BEGIN OPENSSH PRIVATE KEY-----\nAAAA\n-----END OPENSSH PRIVATE KEY-----\n"
 		}, check{status: Note, found: []string{"ARIES_KEY is set and never read", "ARIES_PRIVATE_KEY"}, not: []string{"AAAA", "BEGIN"}}},

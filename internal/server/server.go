@@ -58,6 +58,12 @@ type Config struct {
 	// proof's keys. Empty takes every type; a security key is refused
 	// after SecurityKeysEnd either way (keytypes.go).
 	KeyTypes []string
+	// LegacySigning is crypto: legacy_signing: allow, which takes
+	// Ed25519 and P-256 signatures: SSH keys of those types, DPoP proofs
+	// and providers' tokens signed ES256 (docs/design/pqc.md §5.4, P3
+	// R2). False, the default, refuses them; security keys are taken
+	// until SecurityKeysEnd either way.
+	LegacySigning bool
 	// Open opens the store of one of Control's projects; the server
 	// closes it. Required with Control. See [ProjectOpener].
 	Open func(context.Context, store.Project) (Store, error)

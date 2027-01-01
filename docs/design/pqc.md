@@ -295,9 +295,9 @@ none of them, and `go.mod` has no `godebug` line.
 | What | Where | Algorithm | Who chooses | Threat | Listed |
 |---|---|---|---|---|---|
 | JWS verification | `internal/jose/jose.go` (`ecAlgs`, `Verify`, `PublicKey`); RSA floor 2048 | RS256, ES256, ES384 (P3 R1, below); each EC key only under its own curve's algorithm | Aries (the only three it reads) | Later | P-256 if ES256 (RSA not listed) |
-| ID tokens of `login: providers` | `internal/oidc/verify.go` (`Verify`, which records `Claims.Alg`), `internal/oidc/provider.go` (`Identity.Alg`) | RS256, ES256 or ES384, as the provider signs; an ES256 one is logged as `signin.legacy_alg` | Identity provider | Later | P-256 if ES256 |
-| Workload tokens (GitHub Actions, Google Cloud, Azure) | `internal/oidc/workload.go` | As the platform signs, within RS256, ES256 and ES384; ES256 logged as above | Platform | Later | as above |
-| DPoP proofs | `internal/dpop/dpop.go` (`NewKey`, `NewKeyFor`, `Proof`, `Check`); advertised as `dpop.Algs()` in `/.well-known/aries`'s `dpop_algs`, `internal/server/signin.go`'s metadata and `internal/server/https.go`'s `WWW-Authenticate` | ES384 with P-384 by an R1 `aries`; ES256 with P-256 by an older one or at an older server, accepted and logged as `signin.legacy_alg` until R2 | Aries, both ends | Later (a stolen token used with a forged proof) | P-256 while ES256 is accepted |
+| ID tokens of `login: providers` | `internal/oidc/verify.go` (`Verify`, which records `Claims.Alg`), `internal/oidc/provider.go` (`Identity.Alg`) | RS256, ES256 or ES384, as the provider signs; an ES256 one is logged as `signin.legacy_alg`, and from R2 refused unless `crypto: legacy_signing: allow` (`legacyToken`) | Identity provider | Later | P-256 if ES256 |
+| Workload tokens (GitHub Actions, Google Cloud, Azure) | `internal/oidc/workload.go` | As the platform signs, within RS256, ES256 and ES384; ES256 logged and refused as above | Platform | Later | as above |
+| DPoP proofs | `internal/dpop/dpop.go` (`NewKey`, `NewKeyFor`, `Proof`, `Check`); advertised as `dpop.Algs(legacy)`, ES384 alone from R2 and ES256 after it under allow, in `/.well-known/aries`'s `dpop_algs`, `internal/server/signin.go`'s metadata and `internal/server/https.go`'s `WWW-Authenticate` | ES384 with P-384 by an R1 `aries`; ES256 with P-256 by an older one or at an older server, logged as `signin.legacy_alg`, and from R2 refused by `dpop.Accepted` unless `crypto: legacy_signing: allow` | Aries, both ends | Later (a stolen token used with a forged proof) | P-256 while ES256 is accepted |
 | DPoP key on disk | `internal/client/signin.go`, read by `dpop.ParseKey` | The P-384 private key (P-256 for a sign-in made before R1, or at an older server), 0600 in a 0700 directory | Aries | Later | P-256 for those |
 | Key proof over HTTPS | `internal/keyproof/keyproof.go` (`Sign`, `SignV2`, `verify`); checked at `internal/server/https.go` | The SSH key's own signature (Ed25519, ECDSA, ML-DSA, RSA with SHA-256 or SHA-512; P-384, ML-DSA-65 and ML-DSA-87 held by `TestSignVerify` and `TestSignVerifyV2`) over a v2 transcript bound to the TLS exporter; a v1 proof, from protocol 8's aries, binds no TLS session and is accepted unless `https: refuse_key_proof_v1` is set | The person's key type | Later | Ed25519, P-256 |
 
@@ -893,6 +893,114 @@ operator asks the peer to move.
 - **Maintainer's decisions:** all decided: PQ-8 and PQ-10 in comment
   kxwo6iz5mszvolnj, PQ-5, PQ-6, PQ-9 and PQ-8's release in comment
   5oegen3jov6dveox.
+
+**As built (P3's R2 part, 1 January 2027, ar-u46ydsqq).** R2 changes
+defaults and refusals, not machinery. The maintainer's decisions on the
+plan (31 December 2026):
+
+- **One switch at each end**, `crypto: legacy_signing: allow`, in
+  ariesd's settings and in `.aries.yaml`, covering every surface, ACME
+  included; any other value is refused. `proto.LegacySigningRemoval`
+  names its removal, 31 March 2027 (ar-by75g25f, R3), in every warning.
+  Security keys stay outside it, as R1 built them (PQ-10).
+- **Server.** Left out: `ssh-ed25519` and `ecdsa-sha2-nistp256` keys
+  are refused by `key.add`, left out of the keys file, refused at the
+  handshake and by the key proof, each with a fix naming
+  `ssh-keygen -t ecdsa -b 384` and the setting; the keys stay in the
+  store. `keys: accept:` narrows what the setting allows: listing either
+  type without it stops the start. DPoP: `dpop.Algs(legacy)` advertises
+  ES384 alone, and `dpop.Accepted` refuses an ES256 proof, which Check
+  still verifies so that the refusal can say why, at the token endpoint
+  (a sign-in's and a workload's) and at `/v1/connect`, counted as the
+  new `dpop_alg` result, with a fix to run `aries login` again.
+  Providers' ID and workload tokens signed ES256 are refused, forbidden,
+  with a fix to ask the operator, and logged as `signin.legacy_alg`
+  naming the provider, with no principal or grant (PQ-5). `mode: acme`
+  is a start error whose fix names files mode with a P-384 or ML-DSA
+  certificate (PQ-9). With allow, ariesd warns at start
+  (`crypto.legacy_signing_allowed`) and `aries admin status` says so,
+  from the new result field `legacy_signing` (`refused` or `allowed`;
+  absent from an older server, whose key counts keep R1's wording).
+  No protocol change, no migration, no new cap.
+- **Client.** Left out: a host key `ssh-ed25519` or
+  `ecdsa-sha2-nistp256` is refused even when pinned, with a fix naming
+  a P-384 host key; the client asks for Ed25519 and, new, P-256 last, so
+  that a server with nothing else is refused saying why. `aries login`
+  refuses to make a P-256 DPoP key for a server that lists ES256 alone
+  or nothing, with a fix naming the server's upgrade (decided), and a
+  kept P-256 sign-in is refused before anything is sent. Under allow
+  each is taken and warned of as P2 warns of a classical exchange:
+  `prime`'s notices every time, stderr once a day for each server.
+  `aries doctor`: `config` notes the setting; `credential` warns when
+  every key offered is Ed25519 or P-256, or the kept sign-in's key is
+  P-256. No inbox notice to the holders of refused keys (decided): the
+  key proof's refusal, `aries doctor` and `aries admin status` tell
+  them.
+- **The installer** (the maintainer's choice, 1 January 2027): the
+  `internet` profile serves files mode by default and needs `--cert`
+  and `--key`; `--tls acme`, and an Ed25519 or P-256 `--admin-key`, are
+  refused before anything is written, `--dry-run` included, unless
+  `--legacy-signing` is given, which writes `crypto: legacy_signing:
+  allow` into a new config file and warns of its removal. Its host key
+  notes say that this release's `aries` refuses an Ed25519 host key
+  pinned alone.
+- **R3** (ar-by75g25f) removes `crypto: legacy_signing`, at both ends,
+  and the installer's `--legacy-signing` with it.
+- **After review (PR 660):** `ariesd upgrade --rollback` reads the
+  config leniently on what R2 refuses (`Settings.LenientLegacy`), so
+  that a config of ACME or of an Ed25519 type in `keys: accept:` does
+  not block the way back; `--host-key ed25519` is refused without
+  `--legacy-signing`, which then writes the setting into the first
+  project's `.aries.yaml`; Keycloak's existing clients move from ES256
+  to ES384; a P-256 or Ed25519 certificate in files mode is served and
+  warned of at start (`tls.cert_legacy_key`), not refused, since the
+  operator's CA chose it, and the installer warns of such a `--cert`.
+  The guides' and the skill's installer commands are run as `--plan`
+  by a test, and a one-project server's hand-maintained
+  `authorized_keys`, which sshd reads alone, refuses no key over SSH.
+- **PQ-8**: `internal/jose` has no ML-DSA yet, so ML-DSA-65 in DPoP,
+  with `dpop.MaxProof` raised to at least 12 KiB, is ar-eyqkoze3.
+- **Fixtures** move to P-384 rather than set the switch, except the
+  tests of the refused types themselves: the server's, cmd/ariesd's and
+  the e2e world's keys and host key, the client's and doctor's test
+  servers and keys, `oidctest` (ES384 by default, `ES256()` for the
+  refusals), the Docker test server's sshd (`ssh_host_ecdsa384_key`)
+  and `smoke.sh`, and Keycloak's realm (an `ecdsa-generated` P-384 key
+  and ES384 ID tokens), which the quickstart shares. The Helm chart and
+  its `kind.sh` were P-384 with no ACME already.
+
+The maintainer decided on 31 Dec 2026 that P3's R2 may ship in the same
+release as its R1 (PRs 647 and 652), as P2's did: an operator may come
+to it straight from v0.12.0, with no release of warning, so the guide's
+Before upgrading (docs/server.md, Moving off Ed25519 and P-256) is
+written for them.
+
+For R2's release notes: Ed25519 and P-256 signatures are refused by
+default: SSH user keys `ssh-ed25519` and `ecdsa-sha2-nistp256` (left
+out of the keys file and refused by the key proof), SSH host keys of
+those types at `aries`, DPoP proofs signed ES256 and `aries`'s P-256
+DPoP keys, providers' ID and workload tokens signed ES256, and ACME,
+whose certificates are P-256. `crypto: legacy_signing: allow`, in
+ariesd's config and in `.aries.yaml`, keeps them, warned at start, in
+`aries admin status` and by `aries`, and is removed in a release by 31
+March 2027. Security keys are taken, with a warning, until 31 December
+2027, with or without it. Before upgrading from v0.12.0: have each
+person, agent and service make a P-384 key (`ssh-keygen -t ecdsa -b
+384`) and an admin add it; with SSH on, add a P-384 host key and pin its
+fingerprint beside the Ed25519 one in every `.aries.yaml`; move from
+ACME to files mode with a P-384 or ML-DSA certificate; have providers
+that sign ES256 sign RS256 or ES384; and expect each person whose
+sign-in holds a P-256 key to run `aries login` again. Or upgrade with
+`crypto: legacy_signing: allow`, and do those before 31 March 2027:
+v0.12.0 reads its config strictly and knows no `crypto:`, so install
+the new binary without a restart (`systemd_unit:` commented out for
+`ariesd upgrade`), then add the setting and restart
+(docs/server.md, Before upgrading); set it too where a host key is
+Ed25519 in `.aries.yaml`. `ariesd upgrade --rollback` reads the config
+leniently on what R2 refuses; remove `crypto:` before rolling back to
+v0.12.0. The installer's `internet` profile now needs `--cert` and `--key`
+of a P-384 or ML-DSA certificate; `--legacy-signing` takes ACME and an
+Ed25519 or P-256 admin key until R3 removes it.
 
 ### 5.5 P4: post-quantum signatures
 

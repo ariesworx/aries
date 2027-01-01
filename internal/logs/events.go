@@ -106,6 +106,10 @@ const (
 	HTTPSRefused        Event = "https.refused"
 	TLSCertReloaded     Event = "tls.cert_reloaded"
 	TLSCertReloadFailed Event = "tls.cert_reload_failed"
+	// TLSCertLegacyKey: the certificate of mode files has a P-256 or
+	// Ed25519 key, warned at start unless crypto: legacy_signing: allow
+	// is set (docs/design/pqc.md §5.4).
+	TLSCertLegacyKey Event = "tls.cert_legacy_key"
 
 	// Key exchange (docs/design/pqc.md §5.3): the listener's
 	// key_exchange is any, which serves a client that offers no
@@ -119,6 +123,10 @@ const (
 	// CryptoProfileProxy: crypto: profile: cnsa2 with the listener in
 	// mode proxy, whose TLS is the proxy's, warned at start.
 	CryptoProfileProxy Event = "crypto.profile_proxy"
+	// CryptoLegacySigning: crypto: legacy_signing: allow, which keeps
+	// Ed25519 and P-256 signatures until a release by 31 March 2027
+	// removes it (docs/design/pqc.md §5.4, P3 R2), warned at start.
+	CryptoLegacySigning Event = "crypto.legacy_signing_allowed"
 
 	// Sign-in (transport.md §6): a sign-in granted, a step of one refused
 	// (sampled per address before the provider, by code after it), a
@@ -212,8 +220,8 @@ var events = []Event{
 	StoreSchemaTooNew, StoreUnsafeAccount, StoreLogRewritten, ControlReload, ControlIndexStale,
 	ClaimExpired, ClaimReleased, LockExpired, LockReleased, GateAdded, GatePassed, GateFailed, GateWaived, GateRearmed, ReaperFailed, ReaperPruneFailed, ReaperPruned, SweepFailed,
 	KeysFileWritten, KeysFileWriteFailed, KeysFileHeldBack, KeysFileLeftOut, KeysFileRemoved, AuthorizedKeysKeyType, KeyExpired,
-	HTTPSListening, HTTPSStopped, HTTPSRefused, TLSCertReloaded, TLSCertReloadFailed,
-	TLSKeyExchangeAny, TLSPeerClassical, CryptoProfileSSH, CryptoProfileProxy,
+	HTTPSListening, HTTPSStopped, HTTPSRefused, TLSCertReloaded, TLSCertReloadFailed, TLSCertLegacyKey,
+	TLSKeyExchangeAny, TLSPeerClassical, CryptoProfileSSH, CryptoProfileProxy, CryptoLegacySigning,
 	SignInGranted, SignInRefused, SignInEnded, SignInProviderFailed, SignInProviderReloaded, SignInProviderReloadFailed, SignInAnnounceFailed, SignInLegacyAlg,
 	ClockBehind, ClockCaughtUp, ClockStepped, ClockStepSettled, ClockSettleFailed,
 	DatabaseCheckFailed, DatabaseTLSUnverified,

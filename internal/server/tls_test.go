@@ -24,7 +24,13 @@ import (
 // paths.
 func writeCert(t *testing.T, dir, name string, end time.Time) (cert, key string) {
 	t.Helper()
-	k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	return writeCertOf(t, dir, name, end, elliptic.P256())
+}
+
+// writeCertOf is writeCert with a key of curve.
+func writeCertOf(t *testing.T, dir, name string, end time.Time, curve elliptic.Curve) (cert, key string) {
+	t.Helper()
+	k, err := ecdsa.GenerateKey(curve, rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,6 +118,38 @@ func TestTLSFiles(t *testing.T) {
 		{"aries.https.cert.reloads", []string{"result", "ok"}, 1},
 		{"aries.https.cert.reloads", []string{"result", "failed"}, 1},
 	})
+}
+
+// A certificate from files whose key is P-256 is served and warned of
+// at start, unless crypto: legacy_signing: allow is set; a P-384 one is
+// not warned of (docs/design/pqc.md §5.4).
+func TestTLSFilesLegacyKey(t *testing.T) {
+	t.Parallel()
+	end := time.Now().Add(48 * time.Hour)
+	for _, tc := range []struct {
+		name   string
+		curve  elliptic.Curve
+		legacy bool
+		warned bool
+	}{
+		{"P-256", elliptic.P256(), false, true},
+		{"P-256 under allow", elliptic.P256(), true, false},
+		{"P-384", elliptic.P384(), false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			cert, key := writeCertOf(t, t.TempDir(), "aries.example.com", end, tc.curve)
+			log := &syncBuffer{}
+			_, err := HTTPSSettings{TLS: TLSSettings{Mode: TLSModeFiles, MinVersion: "1.3", KeyExchange: "hybrid", LegacySigning: tc.legacy,
+				Files: TLSFiles{Cert: cert, Key: key}}}.TLSConfig(slogTo(log), nil)
+			if err != nil {
+				t.Fatalf("TLSConfig(files, %s) = %v", tc.name, err)
+			}
+			if got := strings.Contains(log.String(), "event="+string(logs.TLSCertLegacyKey)+" alg=P-256"); got != tc.warned {
+				t.Errorf("a certificate of %s warned of: %v, want %v:\n%s", tc.name, got, tc.warned, log.String())
+			}
+		})
+	}
 }
 
 // Files that cannot be served, and a key others may read, are refused

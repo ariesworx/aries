@@ -156,6 +156,11 @@ func upgradeCmd(ctx context.Context, env adminEnv, d upgradeDeps, args []string)
 	if d.goos != "linux" {
 		return errors.New("ariesd upgrade runs on the Linux server only; fix: run it there, as the user ariesd runs as")
 	}
+	// A rollback reads the config file leniently on what this release
+	// refuses without crypto: legacy_signing: allow (ACME, a legacy type
+	// in keys: accept:): the file is the older release's, and refusing
+	// it would leave no way back.
+	fl.LenientLegacy = rollback
 	s, err := server.ResolveSettings(fl, cfgPath, env.getenv)
 	if err != nil {
 		return err

@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"golang.org/x/crypto/ssh"
+
 	"github.com/ariesworx/aries/internal/cli"
 	"github.com/ariesworx/aries/internal/client"
 )
@@ -44,7 +46,7 @@ func TestWhoami(t *testing.T) {
 	got := decode[doc](t, alice.ok("whoami", "--json"))
 	if got.Principal != "alice" || got.Project != project || got.Server.Host != "127.0.0.1" || got.Server.Port != w.addr.Port ||
 		got.Server.User != "aries" || got.Server.HostKey != w.hostFpr || got.Session != "s-alice" ||
-		got.Key != (client.KeyInfo{Fingerprint: alice.fingerprint(), Source: "file", Path: aliceKey, By: "key: in .aries.yaml"}) {
+		got.Key != (client.KeyInfo{Fingerprint: alice.fingerprint(), Source: "file", Path: aliceKey, By: "key: in .aries.yaml", Type: ssh.KeyAlgoECDSA384}) {
 		t.Errorf("aries whoami --json = %+v", got)
 	}
 
@@ -54,7 +56,7 @@ func TestWhoami(t *testing.T) {
 	bobKey := filepath.Join(bob.repo, "id_ed25519")
 	alice.env = map[string]string{"ARIES_SESSION": "s-alice", client.EnvKeyFile: bobKey}
 	got = decode[doc](t, alice.ok("whoami", "--json"))
-	if got.Principal != "bob" || got.Key != (client.KeyInfo{Fingerprint: bob.fingerprint(), Source: "file", Path: bobKey, By: client.EnvKeyFile}) {
+	if got.Principal != "bob" || got.Key != (client.KeyInfo{Fingerprint: bob.fingerprint(), Source: "file", Path: bobKey, By: client.EnvKeyFile, Type: ssh.KeyAlgoECDSA384}) {
 		t.Errorf("aries whoami --json with %s naming bob's key = %+v, want bob and his key", client.EnvKeyFile, got)
 	}
 

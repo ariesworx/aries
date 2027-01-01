@@ -576,6 +576,22 @@ type StatusResult struct {
 // without aries linking the server.
 var SecurityKeysEnd = time.Date(2028, time.January, 1, 0, 0, 0, 0, time.UTC)
 
+// LegacySigningRemoval is the date by which a release removes crypto:
+// legacy_signing: allow, which until then keeps Ed25519 and P-256
+// signatures (docs/design/pqc.md §5.4, P3 R3): every warning of the
+// setting, the server's and aries's, names it from here.
+const LegacySigningRemoval = "31 March 2027"
+
+// LegacySigningAllow is crypto: legacy_signing:'s one value, on the
+// server and in .aries.yaml.
+const LegacySigningAllow = "allow"
+
+// The values of ServerStatus.LegacySigning.
+const (
+	LegacySigningRefused = "refused"
+	LegacySigningAllowed = "allowed"
+)
+
 // ServerStatus is the daemon as a whole. Each count stands beside the
 // limit that caps it. HeapBytes is the memory ariesd's own heap holds
 // in live and not yet collected objects, and SysBytes all the memory it
@@ -603,8 +619,13 @@ type ServerStatus struct {
 	// server from before it. SecurityKeysEnd is when the security keys
 	// among them stop being taken.
 	KeyTypes map[string]int `json:"key_types,omitempty"`
-	KeysFile *KeysFile      `json:"keys_file,omitempty"`
-	Clock    *ClockStatus   `json:"clock,omitempty"`
+	// LegacySigning is LegacySigningRefused, the default, or
+	// LegacySigningAllowed under crypto: legacy_signing: allow, which
+	// keeps Ed25519 and P-256 signatures until a release by
+	// LegacySigningRemoval removes it; empty from a server from before it.
+	LegacySigning string       `json:"legacy_signing,omitempty"`
+	KeysFile      *KeysFile    `json:"keys_file,omitempty"`
+	Clock         *ClockStatus `json:"clock,omitempty"`
 	// Traces is how people appear in the traces the server exports;
 	// nil when it exports none.
 	Traces *TracesStatus `json:"traces,omitempty"`

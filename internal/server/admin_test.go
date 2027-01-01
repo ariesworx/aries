@@ -1,8 +1,6 @@
 package server
 
 import (
-	"crypto/ed25519"
-	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -56,15 +54,32 @@ func (s *Server) connections(principal, project string) int {
 }
 
 // keyLine returns a public key in authorized_keys form, commented for
-// its owner. The same owner gives the same key.
+// its owner: testKey's, a P-384 key. The same owner gives the same key.
 func keyLine(t *testing.T, owner string) string {
 	t.Helper()
-	sum := sha256.Sum256([]byte(owner))
-	pub, err := ssh.NewPublicKey(ed25519.NewKeyFromSeed(sum[:]).Public())
+	_, _, _, pub := testKey(t, owner)
+	return strings.TrimSpace(string(ssh.MarshalAuthorizedKey(pub))) + " " + owner + "@example.com"
+}
+
+// ed25519Line is keyLine for owner's Ed25519 key (ed25519Of), a type
+// the server refuses unless crypto: legacy_signing: allow is set.
+func ed25519Line(t *testing.T, owner string) string {
+	t.Helper()
+	pub, err := ssh.NewPublicKey(ed25519Of(owner).Public())
 	if err != nil {
 		t.Fatal(err)
 	}
 	return strings.TrimSpace(string(ssh.MarshalAuthorizedKey(pub))) + " " + owner + "@example.com"
+}
+
+// ed25519Signer is the signer of owner's Ed25519 key (ed25519Line).
+func ed25519Signer(t *testing.T, owner string) ssh.Signer {
+	t.Helper()
+	s, err := ssh.NewSignerFromKey(ed25519Of(owner))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
 }
 
 // dropped reports whether the server closed c: the next read ends

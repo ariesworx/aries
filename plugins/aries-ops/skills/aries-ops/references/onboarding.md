@@ -10,7 +10,9 @@ they are the operator.
 
 - **The person makes the key pair** on their own machine and sends the
   admin the `.pub` file alone (docs/cli.md#your-key-is-your-identity).
-  A default name such as `~/.ssh/id_ed25519` needs no configuration; a
+  It is P-384 (`ssh-keygen -t ecdsa -b 384`), since the server refuses
+  Ed25519 and P-256 keys by default. A default name such as
+  `~/.ssh/id_ecdsa` needs no configuration; a
   key on a hardware token or behind a passphrase is used through their
   ssh-agent, which they load themselves.
 - **You never see a private key.** You receive a path to a `.pub` file.

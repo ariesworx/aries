@@ -576,6 +576,8 @@ person's or an admin's fix as `stop and tell the user: …`.
 | `server.iap needs gcloud` | `reach` | person | stop | install the Google Cloud CLI and sign it in |
 | A sign-in kept here from a provider the server no longer offers | `sign-in-methods` | person | retry | `aries login` |
 | `no credential here`, with the keys tried | `credential` | person | stop | set `ARIES_KEY_FILE` to a key `doctor` names in `~/.ssh`, set `ARIES_PRIVATE_KEY`, or `aries login` where the server signs people in |
+| `a ssh-ed25519 key, which a server refuses unless it sets crypto: legacy_signing: allow` (warn), or `ecdsa-sha2-nistp256`: every key offered is Ed25519 or P-256 | `credential` | person | stop | make a P-384 key, `ssh-keygen -t ecdsa -b 384`, and have an admin add its `.pub` file ([Moving off Ed25519 and P-256](server.md#moving-off-ed25519-and-p-256)) |
+| `its DPoP key is P-256 (ES256), which aries refuses` (warn): a sign-in kept from before | `credential` | person | stop | `aries login` |
 | `ARIES_KEY_FILE names a file that does not exist yet`, as when a wrapper writes it only on its first run | `credential` | person | stop | create it before `aries` runs, or set `ARIES_PRIVATE_KEY` |
 | `ARIES_PRIVATE_KEY` refused: not a key, a passphrase-protected key, or set with `ARIES_KEY_FILE` | `credential` | person | stop | the refusal's fix: an unencrypted key, or unset one of the two |
 | The server refuses the key: `aries could not sign in` | `access` | person | stop | relay the server's fix, quoted; an admin adds the key. On a laptop, unsetting `ARIES_KEY_FILE` would offer your own keys instead: do it only if you mean that |
@@ -624,7 +626,7 @@ The names are kept from one release to the next.
 |---|---|
 | `version` | This `aries`'s version, and that it is the one first on `PATH` |
 | `harness` | The agent's harness, from its variables, and the directory it started in; never fails. With none found, Claude Code's files are read, and with no other sign of an agent (a harness's variable, a harness among the ancestors) `mcp`, `approval`, `hook`, `guard` and `permissions` are notes where they would fail or warn, but under `--step` |
-| `config` | Where `.aries.yaml` was found from `-C` or the start directory, or where the search stopped, and a `.aries.yaml` one directory down |
+| `config` | Where `.aries.yaml` was found from `-C` or the start directory, or where the search stopped, and a `.aries.yaml` one directory down; a note while it sets `crypto.legacy_signing: allow` |
 | `config-file` | The file is valid and, on Linux and macOS, writable by no one else |
 | `transport` | HTTPS or SSH, from `server.url`, `server.host` and `ARIES_TRANSPORT` |
 | `reach` | DNS, TCP and, over HTTPS, TLS with `server.ca`, each on its own; over HTTPS, the route, directly or through the proxy `HTTPS_PROXY` names, and behind one its `CONNECT` and TLS through the tunnel; over IAP, `gcloud` on `PATH`. Over HTTPS it names TLS's key exchange, and warns when it is no post-quantum hybrid (`X25519MLKEM768` is ariesd's default, so a proxy that ends TLS before it is the likely cause); under `server.key_exchange: hybrid`, the default, `sign-in-methods` then stops at the refusal, whose fix names the server's `key_exchange` and the opt-out, `server.key_exchange: any` |

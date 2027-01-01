@@ -16,7 +16,8 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	"crypto/ed25519"
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/rand"
 	"database/sql"
 	"encoding/json"
@@ -660,10 +661,11 @@ func (w *world) rekey() {
 	w.useHostKey(newHostKey(w.t))
 }
 
-// newHostKey makes a host key, for a server to present later.
+// newHostKey makes a host key, for a server to present later: P-384,
+// which aries takes by default (docs/design/pqc.md §5.4, P3 R2).
 func newHostKey(t *testing.T) ssh.Signer {
 	t.Helper()
-	_, priv, err := ed25519.GenerateKey(rand.Reader)
+	priv, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -978,7 +980,8 @@ func (w *world) newUser(principal, hostFpr string) *user {
 func (w *world) newUserIn(principal, hostFpr, proj string) *user {
 	t := w.t
 	t.Helper()
-	_, priv, err := ed25519.GenerateKey(rand.Reader)
+	// P-384, which the server takes by default (docs/design/pqc.md §5.4).
+	priv, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}

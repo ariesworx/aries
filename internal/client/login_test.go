@@ -43,7 +43,7 @@ func newFakeAS(t *testing.T) (*fakeAS, *Config) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /.well-known/aries", func(w http.ResponseWriter, _ *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"version": "test", "transports": []string{"https"}, "auth": []string{"key", "signin"},
-			"providers": []map[string]string{{"name": "corp", "kind": "oidc"}, {"name": "other", "kind": "oidc"}}, "dpop_algs": []string{"ES384", "ES256"}})
+			"providers": []map[string]string{{"name": "corp", "kind": "oidc"}, {"name": "other", "kind": "oidc"}}, "dpop_algs": []string{"ES384"}})
 	})
 	mux.HandleFunc("GET /oauth/authorize", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
@@ -158,14 +158,28 @@ func TestLogin(t *testing.T) {
 	}
 }
 
+// es384 is what a server of this release says of its DPoP algorithms.
+var es384 = &ServerInfo{DPoPAlgs: []string{"ES384"}}
+
 // TestLoginKeyByAlgs: the sign-in's DPoP key follows the server's
-// dpop_algs: P-384 where it lists ES384, P-256 where it lists ES256
+// dpop_algs: P-384 where it lists ES384; P-256 where it lists ES256
 // alone or nothing (a server older than ES384, whose sign-in still
-// completes), algorithms this aries does not know passed over, and a
-// list with neither refused before the browser is sent anywhere.
+// completes) only under crypto: legacy_signing: allow, and otherwise
+// refused with a fix (docs/design/pqc.md §5.4, P3 R2); algorithms this
+// aries does not know passed over, and a list with neither refused
+// before the browser is sent anywhere.
 func TestLoginKeyByAlgs(t *testing.T) {
 	t.Parallel()
 	f, cfg := newFakeAS(t)
+	for _, info := range []*ServerInfo{nil, {}, {DPoPAlgs: []string{"ES256"}}, {DPoPAlgs: []string{"ML-DSA-65", "ES256"}}} {
+		_, err := StartLogin(cfg, info, "corp", "http://127.0.0.1:53682/callback")
+		var perr *proto.Error
+		if !errors.As(err, &perr) || perr.Code != proto.CodeVersion || !strings.Contains(perr.Message, "ES256 (P-256) alone") ||
+			!strings.Contains(perr.Fix, "crypto: legacy_signing: allow") || !strings.Contains(perr.Fix, proto.LegacySigningRemoval) {
+			t.Errorf("StartLogin(%+v), without legacy_signing = %v; want refused version, with a fix naming the setting", info, err)
+		}
+	}
+	cfg.Crypto.LegacySigning = proto.LegacySigningAllow
 	const redirect = "http://127.0.0.1:53682/callback"
 	for _, tc := range []struct {
 		name string
@@ -205,7 +219,7 @@ func TestLoginFinishRefuses(t *testing.T) {
 	t.Parallel()
 	f, cfg := newFakeAS(t)
 	const redirect = "http://127.0.0.1:53682/callback"
-	l, err := StartLogin(cfg, nil, "corp", redirect)
+	l, err := StartLogin(cfg, es384, "corp", redirect)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -249,7 +263,7 @@ func TestLoginCallbackQuotesRefusal(t *testing.T) {
 	t.Parallel()
 	f, cfg := newFakeAS(t)
 	const redirect = "http://127.0.0.1:53682/callback"
-	l, err := StartLogin(cfg, nil, "corp", redirect)
+	l, err := StartLogin(cfg, es384, "corp", redirect)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -284,7 +298,7 @@ func TestLoginRefusalCarriesFix(t *testing.T) {
 	f, cfg := newFakeAS(t)
 	f.refuse = proto.Errf(proto.CodeForbidden, "ask an admin of your project to invite this address", "no invitation for this address at corp")
 	const redirect = "http://127.0.0.1:53682/callback"
-	l, err := StartLogin(cfg, nil, "corp", redirect)
+	l, err := StartLogin(cfg, es384, "corp", redirect)
 	if err != nil {
 		t.Fatal(err)
 	}

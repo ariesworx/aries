@@ -68,8 +68,11 @@ that serves SSH, by its host and host key
 ([Connect a repository](cli.md#connect-a-repository)). Either way it
 signs in with the SSH key `ssh` would
 use: a default file in `~/.ssh` (`%USERPROFILE%\.ssh` on Windows), such
-as `id_ed25519`, and then the keys in ssh-agent. Send the admin that
-key's `.pub`, then run `aries whoami` in the repository: it prints your
+as `id_ecdsa`, and then the keys in ssh-agent. The server refuses
+Ed25519 and P-256 keys by default, so make a P-384 key if you have
+none, `ssh-keygen -t ecdsa -b 384`
+([Moving off Ed25519 and P-256](server.md#moving-off-ed25519-and-p-256)).
+Send the admin that key's `.pub`, then run `aries whoami` in the repository: it prints your
 principal and which key signed in. To sign in with another key, set
 `ARIES_KEY_FILE` to the file's path
 ([Your key is your identity](cli.md#your-key-is-your-identity)).
@@ -81,13 +84,14 @@ whole server, `ariesd` included, as root:
 
 ```sh
 curl -fsSLO https://raw.githubusercontent.com/ariesworx/aries/main/install-server.sh
-sudo sh install-server.sh --admin alice --admin-key alice.pub --host aries.example.com --dry-run
+sudo sh install-server.sh --admin alice --admin-key alice.pub --host aries.example.com --cert cert.pem --key key.pem --dry-run
 ```
 
 It installs `ariesd` and `aries` with `install.sh`, so they are checked
 the same way, and reads `ARIES_RELEASES` or `--releases` for a mirror.
-By default the server serves HTTPS alone, with a certificate from
-Let's Encrypt for `--host`, and no SSH; `--profile` chooses another
+By default the server serves HTTPS alone, with a certificate of yours
+whose key is P-384 or ML-DSA (`--cert`, `--key`; [Moving off
+ACME](server.md#moving-off-acme)), and no SSH; `--profile` chooses another
 setup (a company's or a site's CA, a proxy, a site with no route out,
 or SSH alone), `--enable-ssh` adds SSH, and `--plan` prints what a
 choice serves and writes ([Profiles](server.md#profiles)).

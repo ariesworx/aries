@@ -97,8 +97,8 @@ func TestProviderSignIn(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Check = %v", err)
 	}
-	if id.Issuer != iss.URL || id.Subject != "00000000-0000-4000-8000-00000000a11c" || id.Address != "alice@example.com" || !id.Verified || id.Alg != "ES256" {
-		t.Errorf("Check = %+v, want alice's verified address and subject at %s, signed ES256", id, iss.URL)
+	if id.Issuer != iss.URL || id.Subject != "00000000-0000-4000-8000-00000000a11c" || id.Address != "alice@example.com" || !id.Verified || id.Alg != "ES384" {
+		t.Errorf("Check = %+v, want alice's verified address and subject at %s, signed ES384", id, iss.URL)
 	}
 	if _, err := p.Check(t.Context(), idt, Expect{Nonce: "another"}); !errors.Is(err, ErrInvalidToken) {
 		t.Errorf("Check(another sign-in's nonce) = %v, want ErrInvalidToken", err)

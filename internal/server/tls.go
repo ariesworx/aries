@@ -1,6 +1,9 @@
 package server
 
 import (
+	"crypto/ecdsa"
+	"crypto/ed25519"
+	"crypto/elliptic"
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
@@ -53,6 +56,10 @@ func (h HTTPSSettings) TLSConfig(log *slog.Logger, tel *telemetry.Telemetry) (Li
 		cf := &certFiles{cert: h.TLS.Files.Cert, key: h.TLS.Files.Key, log: log, tel: tel}
 		if err := cf.load(); err != nil {
 			return ListenerTLS{}, err
+		}
+		if alg := legacyCertKey(cf.cur.Leaf); alg != "" && !h.TLS.LegacySigning && log != nil {
+			log.Warn("the certificate's key is P-256 or Ed25519, which NIST disallows signing with after 2027; fix: replace it with a certificate whose key is P-384 or ML-DSA (docs/server.md, Moving off ACME)",
+				"event", logs.TLSCertLegacyKey, "alg", alg)
 		}
 		cfg := &tls.Config{MinVersion: minVersion, GetCertificate: cf.get}
 		kex.Apply(cfg)
@@ -203,6 +210,22 @@ func (c *certFiles) readPair() (*tls.Certificate, time.Time, error) {
 	}
 	pair.Leaf = leaf
 	return &pair, leaf.NotAfter, nil
+}
+
+// legacyCertKey names the algorithm of leaf's key when it is P-256 or
+// Ed25519, which the certificate signs with in each handshake
+// (docs/design/pqc.md §5.4), and is "" otherwise. ariesd warns of it at
+// start and does not refuse it: the operator's CA chose it.
+func legacyCertKey(leaf *x509.Certificate) string {
+	switch k := leaf.PublicKey.(type) {
+	case *ecdsa.PublicKey:
+		if k.Curve == elliptic.P256() {
+			return "P-256"
+		}
+	case ed25519.PublicKey:
+		return "Ed25519"
+	}
+	return ""
 }
 
 // get is the listener's GetCertificate.

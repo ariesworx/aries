@@ -373,7 +373,7 @@ func (w *web) wellKnown(rw http.ResponseWriter, _ *http.Request) {
 		}
 	}
 	if w.s.auth != nil {
-		out.DPoPAlgs = dpop.Algs()
+		out.DPoPAlgs = dpop.Algs(w.s.cfg.LegacySigning)
 	}
 	rw.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(rw).Encode(out)
@@ -457,7 +457,7 @@ func (w *web) connect(rw http.ResponseWriter, r *http.Request) {
 			if !behind && perr.Code == proto.CodeAuth {
 				w.s.authFails.take(key, w.s.now())
 			}
-			rw.Header().Set("WWW-Authenticate", `DPoP algs="`+strings.Join(dpop.Algs(), " ")+`", error="invalid_token"`)
+			rw.Header().Set("WWW-Authenticate", `DPoP algs="`+strings.Join(dpop.Algs(w.s.cfg.LegacySigning), " ")+`", error="invalid_token"`)
 			status := http.StatusUnauthorized
 			if perr.Code == proto.CodeBusy {
 				status = http.StatusServiceUnavailable

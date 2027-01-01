@@ -3,9 +3,10 @@
 // short proof for each request that presents its token, with a key it
 // keeps, and ariesd checks the proof and that the token is bound to that
 // key's thumbprint (docs/design/transport.md §6.4). aries makes a P-384
-// key (ES384) for a server that lists ES384, and a P-256 key (ES256) for
-// an older one; ariesd accepts both, so that a sign-in made before keeps
-// working until ES256 is refused (docs/design/pqc.md §5.4). A token leaked
+// key (ES384) for a server that lists ES384, and, where the person
+// allows it, a P-256 key (ES256) for an older one; ariesd checks both,
+// and accepts ES256 only under crypto: legacy_signing: allow, since it is
+// refused by default from P3 R2 (docs/design/pqc.md §5.4). A token leaked
 // alone, into a log or through a proxy, is useless without the key. It
 // does not protect against theft of the user's data directory: the key
 // is kept beside the token, so a copy or a backup of the directory
@@ -84,9 +85,31 @@ func refuse(r Reason, format string, a ...any) *Error {
 }
 
 // Algs returns the algorithms a server accepts for proofs, the one it
-// prefers first: what it advertises. Each call returns a new slice, so
-// that no caller can change what another serves.
-func Algs() []string { return []string{jose.AlgES384, jose.AlgES256} }
+// prefers first: what it advertises. ES384 alone by default, and ES256
+// after it when legacy, crypto: legacy_signing: allow, keeps P-256
+// proofs (docs/design/pqc.md §5.4, P3 R2). Each call returns a new
+// slice, so that no caller can change what another serves.
+func Algs(legacy bool) []string {
+	if legacy {
+		return []string{jose.AlgES384, jose.AlgES256}
+	}
+	return []string{jose.AlgES384}
+}
+
+// ReasonAlg is a proof that verified, in an algorithm Check knows that
+// the server does not accept (Accepted).
+const ReasonAlg Reason = "alg"
+
+// Accepted refuses v, a proof Check passed, unless its algorithm is one
+// of algs, what the server advertises (Algs): Check verifies ES256 as
+// well as ES384, so that the server can say why it refuses a P-256
+// proof and how to make another.
+func Accepted(v Verified, algs []string) error {
+	if slices.Contains(algs, v.Alg) {
+		return nil
+	}
+	return refuse(ReasonAlg, "signed %s, which this server does not accept (it accepts %s)", v.Alg, strings.Join(algs, ", "))
+}
 
 // curveOf is the curve of alg, an algorithm accepted; a function, not
 // a package variable, so that nothing is set up as a binary starts.

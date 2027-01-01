@@ -3,7 +3,10 @@ package doctor
 import (
 	"bytes"
 	"context"
+	"crypto"
+	"crypto/ecdsa"
 	"crypto/ed25519"
+	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/tls"
 	"encoding/json"
@@ -136,14 +139,33 @@ func writeFile(t *testing.T, root, path, body string) string {
 	return p
 }
 
-// newKey writes an unencrypted ed25519 private key to path and returns
-// its PEM text and its fingerprint.
+// newKey writes an unencrypted P-384 private key to path, the type a
+// server takes by default (docs/design/pqc.md §5.4), and returns its
+// PEM text and its fingerprint.
 func newKey(t *testing.T, path string) (pemText, fingerprint string) {
+	t.Helper()
+	priv, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return writeKey(t, path, priv)
+}
+
+// newEd25519Key is newKey for an Ed25519 key, a type a server refuses
+// unless crypto: legacy_signing: allow is set.
+func newEd25519Key(t *testing.T, path string) (pemText, fingerprint string) {
 	t.Helper()
 	_, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
+	return writeKey(t, path, priv)
+}
+
+// writeKey writes priv, unencrypted, to path, and returns its PEM text
+// and its fingerprint.
+func writeKey(t *testing.T, path string, priv crypto.Signer) (pemText, fingerprint string) {
+	t.Helper()
 	signer, err := ssh.NewSignerFromKey(priv)
 	if err != nil {
 		t.Fatal(err)

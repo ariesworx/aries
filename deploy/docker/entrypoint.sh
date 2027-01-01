@@ -42,7 +42,9 @@ umask 077
 state=/state
 config=/etc/aries/ariesd.yaml
 authorized=$state/ssh/authorized_keys
-hostkey=$state/hostkeys/ssh_host_ed25519_key
+# P-384: aries refuses an Ed25519 or P-256 host key by default
+# (docs/design/pqc.md §5.4, P3 R2).
+hostkey=$state/hostkeys/ssh_host_ecdsa384_key
 keys_file=/etc/aries-keys
 ready=/run/aries-ready
 port=${ARIES_PORT:-2222}
@@ -242,7 +244,7 @@ setup_login() {
   install -d -o root -g aries -m 0750 "$login_dir"
   local i jwks
   for ((i = 0; i < 240; i++)); do
-    if [[ -s $identity_secrets/aries-server.secret ]] && jwks=$(kc_get /realms/aries/protocol/openid-connect/certs) && [[ $jwks == *'"keys"'*'"ES256"'* ]]; then
+    if [[ -s $identity_secrets/aries-server.secret ]] && jwks=$(kc_get /realms/aries/protocol/openid-connect/certs) && [[ $jwks == *'"keys"'*'"ES384"'* ]]; then
       install -o aries -g aries -m 0600 "$identity_secrets/aries-server.secret" "$login_dir/keycloak.secret"
       printf '%s\n' "$jwks" | install -o aries -g aries -m 0644 /dev/stdin "$login_dir/keycloak-jwks.json"
       log "sign-in at Keycloak ($(kc_issuer)): its client secret and key set are in $login_dir"
@@ -309,7 +311,7 @@ prepare() {
   install -d -o root -g root -m 0700 "$state/hostkeys"
   install -d -m 0755 /run/sshd
   if [[ ! -f $hostkey ]]; then
-    ssh-keygen -q -t ed25519 -N '' -C aries-docker -f "$hostkey"
+    ssh-keygen -q -t ecdsa -b 384 -N '' -C aries-docker -f "$hostkey"
   fi
 }
 
@@ -362,7 +364,7 @@ parse_principals() {
     esac
     if ! [[ $type =~ $type_re && $blob =~ $blob_re ]] ||
       ! printf '%s %s\n' "$type" "$blob" | ssh-keygen -lf /dev/stdin >/dev/null 2>&1; then
-      die "the key for '$name' is not an SSH public key" "give lines like: alice ssh-ed25519 AAAA..."
+      die "the key for '$name' is not an SSH public key" "give lines like: alice ecdsa-sha2-nistp384 AAAA..."
     fi
     key_lines+=("restrict,command=\"/usr/local/bin/ariesd stdio --principal $name\" $type $blob $name")
     [[ " ${principals[*]} " == *" $name "* ]] || principals+=("$name")
@@ -400,7 +402,7 @@ report() {
   principals=$( (sed -n 's/.*--principal \([^"]*\)".*/\1/p' "$authorized" 2>/dev/null || true) | sort -u | paste -sd, - | sed 's/,/, /g')
   if [[ -z $principals ]]; then
     log "no principals in authorized_keys, so only those an admin added with aries admin can connect"
-    log "fix: set ARIES_KEYS to \"alice \$(cat ~/.ssh/id_ed25519.pub)\" and start again"
+    log "fix: set ARIES_KEYS to \"alice \$(cat ~/.ssh/id_ecdsa.pub)\" and start again"
   fi
   local transports=https ssh_lines=''
   if ssh_on; then

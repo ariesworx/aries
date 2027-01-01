@@ -3,10 +3,8 @@ package main
 import (
 	"context"
 	"crypto/ecdsa"
-	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/rand"
-	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
@@ -107,8 +105,7 @@ func listening(t *testing.T, d *running) string {
 // signerOf is the signer of pubKey's key for seed.
 func signerOf(t *testing.T, seed string) ssh.Signer {
 	t.Helper()
-	sum := sha256.Sum256([]byte(seed))
-	s, err := ssh.NewSignerFromKey(ed25519.NewKeyFromSeed(sum[:]))
+	s, err := ssh.NewSignerFromKey(seedKey(seed))
 	if err != nil {
 		t.Fatal(err)
 	}

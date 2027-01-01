@@ -96,18 +96,14 @@ type quietSSHD struct {
 
 func newQuietSSHD(t *testing.T, how quiet) *quietSSHD {
 	t.Helper()
-	host := newKeyPair(t)
-	signer, err := ssh.NewSignerFromKey(host.priv)
-	if err != nil {
-		t.Fatal(err)
-	}
+	signer := hostSigner(t, "p384")
 	sc := &ssh.ServerConfig{PublicKeyCallback: func(ssh.ConnMetadata, ssh.PublicKey) (*ssh.Permissions, error) { return nil, nil }}
 	sc.AddHostKey(signer)
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	d := &quietSSHD{port: l.Addr().(*net.TCPAddr).Port, hostKey: host.fingerprint(),
+	d := &quietSSHD{port: l.Addr().(*net.TCPAddr).Port, hostKey: ssh.FingerprintSHA256(signer.PublicKey()),
 		reached: make(chan struct{}, 1), hungUp: make(chan struct{}, 1)}
 	var wg sync.WaitGroup
 	t.Cleanup(func() { _ = l.Close(); wg.Wait() })
@@ -316,10 +312,7 @@ func (c *stallConn) Close() error {
 // connection.
 func sshPair(t *testing.T) (*ssh.Client, *transport, *stallConn, net.Conn) {
 	t.Helper()
-	signer, err := ssh.NewSignerFromKey(newKeyPair(t).priv)
-	if err != nil {
-		t.Fatal(err)
-	}
+	signer := hostSigner(t, "p384")
 	sc := &ssh.ServerConfig{NoClientAuth: true}
 	sc.AddHostKey(signer)
 	l, err := net.Listen("tcp", "127.0.0.1:0")

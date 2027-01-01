@@ -3,6 +3,8 @@ package server
 import (
 	"bytes"
 	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
@@ -53,7 +55,14 @@ func newWorkloadWorld(t *testing.T, lim Limits, edit func(*oidc.WorkloadSettings
 // Config set by more.
 func newWorkloadWorldWith(t *testing.T, lim Limits, edit func(*oidc.WorkloadSettings, *Workload), more func(*Config)) *workloadWorld {
 	t.Helper()
-	iss := oidctest.New(t)
+	return newWorkloadWorldOf(t, nil, lim, edit, more)
+}
+
+// newWorkloadWorldOf is newWorkloadWorldWith whose platform is started
+// with opts, such as oidctest.ES256.
+func newWorkloadWorldOf(t *testing.T, opts []oidctest.Option, lim Limits, edit func(*oidc.WorkloadSettings, *Workload), more func(*Config)) *workloadWorld {
+	t.Helper()
+	iss := oidctest.New(t, opts...)
 	clk := newClock()
 	clk.advance(time.Hour)
 	iss.Clock(clk.now)
@@ -170,6 +179,58 @@ func (w *workloadWorld) connect(t *testing.T, j *job, token, session string) (*w
 	return c, helloAs(t, c, session)
 }
 
+// By default (docs/design/pqc.md §5.4, P3 R2) the token exchange
+// refuses a job's DPoP proof signed ES256, invalid_dpop_proof, and a
+// platform's token signed ES256, forbidden (PQ-5), logging
+// signin.legacy_alg with the provider; crypto: legacy_signing: allow
+// takes both.
+func TestWorkloadLegacy(t *testing.T) {
+	t.Parallel()
+	p256Job := func(t *testing.T) *job {
+		t.Helper()
+		k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return &job{key: k, jkt: dpop.Thumbprint(&k.PublicKey)}
+	}
+	t.Run("a P-256 proof", func(t *testing.T) {
+		t.Parallel()
+		w := newWorkloadWorld(t, Limits{}, nil)
+		j := p256Job(t)
+		ans := w.post(t, j, exchangeForm(w.token(j, nil)), "")
+		if ans.Status != http.StatusBadRequest || ans.Error != "invalid_dpop_proof" || proto.Code(ans.Code) != proto.CodeAuth ||
+			!strings.Contains(ans.Description, "signed ES256") || !strings.Contains(ans.Fix, "aries login --workload") || !strings.Contains(ans.Fix, "crypto: legacy_signing: allow") {
+			t.Errorf("an exchange proved by a P-256 key = %+v; want invalid_dpop_proof, with a fix", ans)
+		}
+	})
+	t.Run("a platform that signs ES256", func(t *testing.T) {
+		t.Parallel()
+		w := newWorkloadWorldOf(t, []oidctest.Option{oidctest.ES256()}, Limits{}, nil, nil)
+		j := newJob(t)
+		ans := w.post(t, j, exchangeForm(w.token(j, nil)), "")
+		if ans.Status != http.StatusBadRequest || proto.Code(ans.Code) != proto.CodeForbidden || !strings.Contains(ans.Description, "signed its token ES256") ||
+			!strings.Contains(ans.Fix, "RS256 or ES384") {
+			t.Errorf("an exchange of an ES256 workload token = %+v; want forbidden, with a fix naming RS256 or ES384", ans)
+		}
+		if !regexp.MustCompile(`event=signin.legacy_alg principal="" provider=github-actions grant="" signed=workload_token alg=ES256`).MatchString(w.log.String()) {
+			t.Errorf("the log has no signin.legacy_alg line naming the platform:\n%s", w.log.String())
+		}
+	})
+	t.Run("both under allow", func(t *testing.T) {
+		t.Parallel()
+		w := newWorkloadWorldOf(t, []oidctest.Option{oidctest.ES256()}, Limits{}, nil, func(c *Config) { c.LegacySigning = true })
+		j := p256Job(t)
+		ans := w.post(t, j, exchangeForm(w.token(j, nil)), "")
+		if ans.Status != http.StatusOK || ans.AccessToken == "" {
+			t.Fatalf("an exchange of an ES256 token proved ES256, under allow = %+v; want a token", ans)
+		}
+		if _, wel := w.connect(t, j, ans.AccessToken, proto.CISession); wel.Err != nil {
+			t.Errorf("connect with a P-256 workload sign-in, under allow = %v", wel.Err)
+		}
+	})
+}
+
 // TestWorkloadExchange: a CI job's token, bound to its key, is exchanged
 // for a sign-in of scope ci as the service its trust rule names, which
 // connects in the session ci, does a member's work, and nothing more.
@@ -247,15 +308,15 @@ func TestWorkloadExchange(t *testing.T) {
 	if g, _ := json.Marshal(meta["grant_types_supported"]); string(g) != `["`+grantTokenExchange+`"]` || meta["authorization_endpoint"] != nil {
 		t.Errorf("%s = %v, want token exchange alone", pathASMeta, meta)
 	}
-	// Both documents name the DPoP algorithms alike, ES384 first.
-	if g, _ := json.Marshal(meta["dpop_signing_alg_values_supported"]); string(g) != `["ES384","ES256"]` || strings.Join(wk.DPoPAlgs, " ") != "ES384 ES256" {
-		t.Errorf("DPoP's algorithms = %s in %s and %q in /.well-known/aries, want ES384 then ES256 in both", g, pathASMeta, wk.DPoPAlgs)
+	// Both documents name the DPoP algorithms alike: ES384 alone, since
+	// ES256 is refused by default (docs/design/pqc.md §5.4, P3 R2).
+	if g, _ := json.Marshal(meta["dpop_signing_alg_values_supported"]); string(g) != `["ES384"]` || strings.Join(wk.DPoPAlgs, " ") != "ES384" {
+		t.Errorf("DPoP's algorithms = %s in %s and %q in /.well-known/aries, want ES384 alone in both", g, pathASMeta, wk.DPoPAlgs)
 	}
-	// The stand-in platform signs ES256, which is reported (PQ-5); the
-	// job's proof is ES384, which is not.
-	if !regexp.MustCompile(`level=WARN .*event=signin.legacy_alg principal=ci-example provider=github-actions grant=g-\w+ signed=workload_token alg=ES256`).MatchString(log) ||
-		strings.Contains(log, "signed=dpop") {
-		t.Errorf("the log has no signin.legacy_alg line for the platform's ES256 token, or has one for the job's ES384 proof:\n%s", log)
+	// The stand-in platform signs ES384 and the job's proof is ES384:
+	// nothing is logged as legacy.
+	if strings.Contains(log, "signin.legacy_alg") {
+		t.Errorf("the log has a signin.legacy_alg line for an ES384 token and proof:\n%s", log)
 	}
 	if resp, err := w.client.Get(w.url + pathAuthorize); err != nil || resp.StatusCode != http.StatusNotFound {
 		t.Errorf("GET %s on a server that signs in no person = %v, %v; want 404", pathAuthorize, resp, err)

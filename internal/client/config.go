@@ -74,8 +74,15 @@ type Config struct {
 	// Crypto is crypto:. Profile is pqtls.NIST, the default, or
 	// pqtls.CNSA2, which narrows TLS to CNSA 2.0's ML-KEM-1024 groups;
 	// SSH has no such exchange, and keeps the one hybrid it has.
+	// LegacySigning is empty, the default, which refuses Ed25519 and
+	// P-256 signatures where aries checks or makes them: a server's SSH
+	// host key of those types, and a P-256 DPoP key for a server that
+	// accepts no ES384 (docs/design/pqc.md §5.4, P3 R2); or
+	// proto.LegacySigningAllow, which takes them, warned, until a release
+	// by proto.LegacySigningRemoval removes it.
 	Crypto struct {
-		Profile string `yaml:"profile"`
+		Profile       string `yaml:"profile"`
+		LegacySigning string `yaml:"legacy_signing"`
 	} `yaml:"crypto"`
 	// Key is an optional key file inside the repository, relative to its
 	// root (KeyPath). It is then the only key offered; without it, and
@@ -536,6 +543,10 @@ func (c *Config) validate() error {
 	if _, err := pqtls.Parse("", c.Crypto.Profile); err != nil {
 		return fmt.Errorf("crypto: %w", err)
 	}
+	if l := c.Crypto.LegacySigning; l != "" && l != proto.LegacySigningAllow {
+		return fmt.Errorf("crypto: legacy_signing: %s is not allow: leave it out, which refuses Ed25519 and P-256 signatures, or set it to allow until a release by %s removes it",
+			safetext.From(l), proto.LegacySigningRemoval)
+	}
 	if c.Server.URL != "" {
 		u, err := keyproof.NormalizeURL(c.Server.URL)
 		if err != nil {
@@ -556,6 +567,11 @@ func (c *Config) validate() error {
 	}
 	return c.validateSSH()
 }
+
+// AllowLegacySigning reports whether crypto: legacy_signing: allow is
+// set, which takes an Ed25519 or P-256 host key and makes a P-256 DPoP
+// key for a server that accepts no ES384.
+func (c *Config) AllowLegacySigning() bool { return c.Crypto.LegacySigning == proto.LegacySigningAllow }
 
 // KeyExchange is the key exchange policy of server.key_exchange and
 // crypto: profile, the defaults where they are not set. A Config that
@@ -741,16 +757,19 @@ func (c *Config) ForProject(project string) ([]byte, error) {
 			// refuses classical clients is refused classically too.
 			KeyExchange string `yaml:"key_exchange,omitempty"`
 		} `yaml:"server"`
+		// Crypto is carried as it was set, as KeyExchange is.
 		Crypto *struct {
-			Profile string `yaml:"profile"`
+			Profile       string `yaml:"profile,omitempty"`
+			LegacySigning string `yaml:"legacy_signing,omitempty"`
 		} `yaml:"crypto,omitempty"`
 	}
 	out.Project, out.Server.URL, out.Server.CA = project, c.Server.URL, c.Server.CA
 	out.Server.KeyExchange = c.Server.KeyExchange
-	if c.Crypto.Profile != "" {
+	if c.Crypto.Profile != "" || c.Crypto.LegacySigning != "" {
 		out.Crypto = &struct {
-			Profile string `yaml:"profile"`
-		}{c.Crypto.Profile}
+			Profile       string `yaml:"profile,omitempty"`
+			LegacySigning string `yaml:"legacy_signing,omitempty"`
+		}{c.Crypto.Profile, c.Crypto.LegacySigning}
 	}
 	if c.sshNamed() {
 		out.Server.Host = c.Server.Host

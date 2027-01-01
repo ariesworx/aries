@@ -2,9 +2,16 @@ package scripts_test
 
 import (
 	"bytes"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"maps"
+	"math/big"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,6 +21,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ariesworx/aries/internal/version"
 )
@@ -232,8 +240,13 @@ func TestInstallServerFilesMatchGuide(t *testing.T) {
 	}
 }
 
-// testKey is an invented public key, for a test file only.
-const testKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOyGBeIkKjClj7gv3HsjrdMuX6oyXTezqG45dBodBNvL alice@example.com\n"
+// testKey is an invented public key, for a test file only: P-384,
+// which ariesd takes by default (docs/design/pqc.md §5.4).
+const testKey = "ecdsa-sha2-nistp384 AAAAE2VjZHNhLXNoYTItbmlzdHAzODQAAAAIbmlzdHAzODQAAABhBGmumgu+6G6rISfMFwpZQFLFgDlQb+eIrycY3JVs57EMdrwo26QX+/RF4bzDQpIlSLrWKJJhPTjtfXua9+81fVk5CInsPKr9EN0aslhJ76IoiM4BCnUlw7nGUkFb4/8rVw== alice@example.com\n"
+
+// testEd25519Key is an invented Ed25519 public key, which ariesd refuses
+// unless crypto: legacy_signing: allow is set.
+const testEd25519Key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOyGBeIkKjClj7gv3HsjrdMuX6oyXTezqG45dBodBNvL alice@example.com\n"
 
 // runInstallServer runs the installer with args, in a directory that
 // holds key files the arguments may name, and returns its exit code and
@@ -243,6 +256,7 @@ func runInstallServer(t *testing.T, args ...string) (int, string) {
 	dir := t.TempDir()
 	for name, body := range map[string]string{
 		"alice.pub": testKey,
+		"ed.pub":    testEd25519Key,
 		"two.pub":   testKey + testKey,
 		"alice":     "-----BEGIN OPENSSH PRIVATE KEY-----\nAAAA\n-----END OPENSSH PRIVATE KEY-----\n",
 		"junk.pub":  "not a key\n",
@@ -676,6 +690,8 @@ func TestInstallServerOptions(t *testing.T) {
 		t.Skip("install-server.sh is for Linux")
 	}
 	ok := []string{"--admin", "alice", "--admin-key", "alice.pub"}
+	// files is ok with the certificate the default profile needs.
+	files := append(slices.Clone(ok), "--cert", "cert.pem", "--key", "key.pem")
 	remote := append(slices.Clone(ok), "--dsn", "postgres://aries@db.example.com/aries?sslmode=verify-full")
 	tests := []struct {
 		name string
@@ -715,22 +731,31 @@ func TestInstallServerOptions(t *testing.T) {
 		{"files without a key", append(slices.Clone(ok), "--profile", "private", "--cert", "cert.pem"), "--tls files needs --cert and --key"},
 		{"a cert that is a key", append(slices.Clone(ok), "--profile", "private", "--cert", "key.pem", "--key", "key.pem"), "is not a certificate in PEM"},
 		{"a key that is a cert", append(slices.Clone(ok), "--profile", "private", "--cert", "cert.pem", "--key", "cert.pem"), "is not a private key in PEM"},
-		{"a cert with ACME", append(slices.Clone(ok), "--cert", "cert.pem", "--key", "key.pem"), "--cert and --key are for --tls files"},
+		{"a cert with ACME", append(slices.Clone(files), "--tls", "acme", "--legacy-signing"), "--cert and --key are for --tls files"},
 		{"ACME's email with files", append(slices.Clone(ok), "--profile", "private", "--cert", "cert.pem", "--key", "key.pem", "--acme-email", "ops@example.com"), "are for --tls acme"},
 		{"trusted without a proxy", append(slices.Clone(ok), "--trusted", "10.0.0.5"), "--trusted is for --tls proxy"},
-		{"airgapped with Let's Encrypt", append(slices.Clone(ok), "--profile", "airgapped", "--tls", "acme"), "reaches nothing outside"},
-		{"bad ACME email", append(slices.Clone(ok), "--acme-email", "ops at example"), "--acme-email ops at example is not an address"},
-		{"ACME directory not https", append(slices.Clone(ok), "--acme-directory", "http://ca.example.com/directory"), "is not an https:// URL"},
+		{"airgapped with Let's Encrypt", append(slices.Clone(ok), "--profile", "airgapped", "--tls", "acme", "--legacy-signing"), "reaches nothing outside"},
+		{"bad ACME email", append(slices.Clone(ok), "--tls", "acme", "--legacy-signing", "--acme-email", "ops at example"), "--acme-email ops at example is not an address"},
+		{"ACME directory not https", append(slices.Clone(ok), "--tls", "acme", "--legacy-signing", "--acme-directory", "http://ca.example.com/directory"), "is not an https:// URL"},
+		// docs/design/pqc.md §5.4, P3 R2: what ariesd refuses by default,
+		// the installer refuses before it writes anything, --dry-run
+		// included, unless --legacy-signing is given.
+		{"ACME without --legacy-signing", append(slices.Clone(ok), "--tls", "acme"), "--tls acme is refused: ACME's certificates are P-256"},
+		{"ACME without --legacy-signing, dry", append(slices.Clone(ok), "--tls", "acme", "--dry-run"), "--tls acme is refused"},
+		{"an Ed25519 admin key", []string{"--admin", "alice", "--admin-key", "ed.pub"}, "is ssh-ed25519, which ariesd refuses"},
+		{"an Ed25519 host key alone", append(slices.Clone(files), "--enable-ssh", "--host-key", "ed25519"), "--host-key ed25519 serves Ed25519 alone, which this release's aries refuses"},
+		{"an Ed25519 admin key, dry", []string{"--admin", "alice", "--admin-key", "ed.pub", "--dry-run"}, "is ssh-ed25519, which ariesd refuses"},
+		{"the default profile without a certificate", slices.Clone(ok), "--tls files needs --cert and --key"},
 		{"bad trusted", append(slices.Clone(ok), "--tls", "proxy", "--trusted", "proxy.example.com"), "--trusted proxy.example.com is not an address"},
-		{"bad listen", append(slices.Clone(ok), "--listen", "443"), "--listen 443 is not HOST:PORT"},
-		{"bad url", append(slices.Clone(ok), "--url", "http://aries.example.com"), "is not an https:// URL of the server"},
-		{"sshd's port with SSH off", append(slices.Clone(ok), "--port", "2222"), "--port is sshd's, and SSH is off"},
-		{"an unknown host key type", append(slices.Clone(ok), "--enable-ssh", "--host-key", "rsa"), "--host-key rsa is not p384 or ed25519"},
-		{"a host key with SSH off", append(slices.Clone(ok), "--host-key", "p384"), "--host-key is sshd's, and SSH is off"},
+		{"bad listen", append(slices.Clone(files), "--listen", "443"), "--listen 443 is not HOST:PORT"},
+		{"bad url", append(slices.Clone(files), "--url", "http://aries.example.com"), "is not an https:// URL of the server"},
+		{"sshd's port with SSH off", append(slices.Clone(files), "--port", "2222"), "--port is sshd's, and SSH is off"},
+		{"an unknown host key type", append(slices.Clone(files), "--enable-ssh", "--host-key", "rsa"), "--host-key rsa is not p384 or ed25519"},
+		{"a host key with SSH off", append(slices.Clone(files), "--host-key", "p384"), "--host-key is sshd's, and SSH is off"},
 		{"SSH on and off at once", append(slices.Clone(ok), "--enable-ssh", "--disable-ssh"), "--enable-ssh and --disable-ssh"},
 		{"SSH off with SSH alone", append(slices.Clone(ok), "--profile", "ssh-only", "--disable-ssh"), "--profile ssh-only serves SSH alone"},
-		{"sshd's port while turning SSH off", append(slices.Clone(ok), "--disable-ssh", "--port", "2222"), "--port is sshd's, and SSH is off"},
-		{"an IPv6 host without a URL", append(slices.Clone(ok), "--host", "2001:db8::5"), "needs in brackets"},
+		{"sshd's port while turning SSH off", append(slices.Clone(files), "--disable-ssh", "--port", "2222"), "--port is sshd's, and SSH is off"},
+		{"an IPv6 host without a URL", append(slices.Clone(files), "--host", "2001:db8::5"), "needs in brackets"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -750,12 +775,119 @@ func TestInstallServerOptions(t *testing.T) {
 	}
 }
 
+// TestInstallServerCommandsInDocs runs every install-server.sh command
+// the guides and the operations skill give, as --plan, which checks the
+// options alone: a command that a default or a refusal of the installer
+// has left behind (a profile's required --cert, an Ed25519 key without
+// --legacy-signing) then fails here, naming its file.
+func TestInstallServerCommandsInDocs(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("install-server.sh is for Linux")
+	}
+	files := []string{serverGuide, "docs/install.md", "docs/upgrade-to-0.5.md", "docs/deploy/gcp.md"}
+	for p := range opsSkillFiles(t) {
+		files = append(files, p)
+	}
+	n := 0
+	for _, f := range files {
+		for _, line := range strings.Split(read(t, f), "\n") {
+			_, rest, ok := strings.Cut(line, "install-server.sh --admin ")
+			if !ok {
+				continue
+			}
+			n++
+			var args []string
+			for _, a := range strings.Fields("--admin " + rest) {
+				switch {
+				case a == "--dry-run" || a == "--plan":
+				case a == "vX.Y.Z":
+					args = append(args, "v1.2.3")
+				case strings.HasPrefix(a, "`") || a == "|" || a == "&&":
+				default:
+					args = append(args, strings.TrimSuffix(a, "`"))
+				}
+			}
+			args = append(args, "--plan")
+			if code, stderr := runInstallServer(t, args...); code != 0 {
+				t.Errorf("%s: install-server.sh %s = exit %d:\n%s", f, strings.Join(args, " "), code, stderr)
+			}
+		}
+	}
+	if n < 6 {
+		t.Errorf("found %d install-server.sh commands in the guides and the skill, fewer than they give", n)
+	}
+}
+
+// The installer warns of a --cert whose key is P-256, which ariesd
+// serves and warns of at start too (docs/design/pqc.md §5.4), and not of
+// a P-384 one, nor of either under --legacy-signing. It reads the key by
+// openssl, and the test skips without it.
+func TestInstallServerWarnsOfALegacyCert(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("install-server.sh is for Linux")
+	}
+	if _, err := exec.LookPath("openssl"); err != nil {
+		t.Skip("no openssl on PATH")
+	}
+	write := func(t *testing.T, curve elliptic.Curve) (cert, key string) {
+		t.Helper()
+		k, err := ecdsa.GenerateKey(curve, rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "aries.example.com"}, DNSNames: []string{"aries.example.com"},
+			NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour)}
+		der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &k.PublicKey, k)
+		if err != nil {
+			t.Fatal(err)
+		}
+		kb, err := x509.MarshalPKCS8PrivateKey(k)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dir := t.TempDir()
+		cert, key = filepath.Join(dir, "cert.pem"), filepath.Join(dir, "key.pem")
+		if err := os.WriteFile(cert, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(key, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: kb}), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return cert, key
+	}
+	for _, tc := range []struct {
+		name   string
+		curve  elliptic.Curve
+		legacy bool
+		warned bool
+	}{
+		{"P-256", elliptic.P256(), false, true},
+		{"P-256 under --legacy-signing", elliptic.P256(), true, false},
+		{"P-384", elliptic.P384(), false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			cert, key := write(t, tc.curve)
+			args := []string{"--admin", "alice", "--admin-key", "alice.pub", "--cert", cert, "--key", key, "--plan"}
+			if tc.legacy {
+				args = append(args, "--legacy-signing")
+			}
+			code, stderr := runInstallServer(t, args...)
+			if got := strings.Contains(stderr, "has a P-256 or Ed25519 key"); code != 0 || got != tc.warned {
+				t.Errorf("install-server.sh with a %s certificate = exit %d, warned %v, want exit 0 and warned %v:\n%s", tc.name, code, got, tc.warned, stderr)
+			}
+		})
+	}
+}
+
 // plan runs the installer with --plan and args, and returns what it
 // printed, failing the test unless it exits 0.
 func plan(t *testing.T, args ...string) string {
 	t.Helper()
 	dir := t.TempDir()
-	for name, body := range map[string]string{"alice.pub": testKey,
+	for name, body := range map[string]string{"alice.pub": testKey, "ed.pub": testEd25519Key,
 		"cert.pem": "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n",
 		"key.pem":  "-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\n"} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
@@ -765,6 +897,11 @@ func plan(t *testing.T, args ...string) string {
 	script, err := filepath.Abs(filepath.Join("..", installServer))
 	if err != nil {
 		t.Fatal(err)
+	}
+	// The default profile serves a certificate from files, which needs
+	// one (docs/design/pqc.md §5.4, PQ-9).
+	if !slices.Contains(args, "--tls") && !slices.Contains(args, "--profile") && !slices.Contains(args, "--cert") {
+		args = append([]string{"--cert", "cert.pem", "--key", "key.pem"}, args...)
 	}
 	args = append([]string{script, "--admin", "alice", "--admin-key", "alice.pub", "--host", "aries.example.com", "--plan"}, args...)
 	cmd := exec.Command("sh", args...) //nolint:gosec // the repository's script
@@ -795,12 +932,18 @@ func TestInstallServerProfiles(t *testing.T) {
 		want    []string // lines of the plan
 		without []string // what the plan must not name
 	}{
-		{name: "the default", args: nil,
-			want: []string{"profile: internet", "transports: [https]", "https: https://aries.example.com, listening on :443, TLS by acme",
-				"  /var/lib/aries/acme/", "  /etc/systemd/system/ariesd.service.d/https.conf", "  /etc/systemd/system/ariesd.service.d/acme.conf",
+		{name: "the default", args: []string{"--cert", "cert.pem", "--key", "key.pem"},
+			want: []string{"profile: internet", "transports: [https]", "https: https://aries.example.com, listening on :443, TLS by files",
+				"  /etc/aries/tls/cert.pem", "  /etc/aries/tls/key.pem", "  /etc/systemd/system/ariesd.service.d/https.conf",
 				"  /etc/aries/admin.keys", "  /etc/aries/first-project.aries.yaml", "opens, if ufw is active: 443/tcp"},
+			without: append([]string{"acme", "legacy_signing"}, sshFiles...)},
+		{name: "internet with ACME, under --legacy-signing", args: []string{"--tls", "acme", "--legacy-signing"},
+			want: []string{"https: https://aries.example.com, listening on :443, TLS by acme", "crypto: legacy_signing: allow, warned: the setting goes in a release by 31 March 2027",
+				"  /var/lib/aries/acme/", "  /etc/systemd/system/ariesd.service.d/acme.conf"},
 			without: sshFiles},
-		{name: "internet with SSH", args: []string{"--enable-ssh"},
+		{name: "an Ed25519 admin key, under --legacy-signing", args: []string{"--cert", "cert.pem", "--key", "key.pem", "--admin-key", "ed.pub", "--legacy-signing"},
+			want: []string{"crypto: legacy_signing: allow"}, without: sshFiles},
+		{name: "internet with SSH", args: []string{"--enable-ssh", "--cert", "cert.pem", "--key", "key.pem"},
 			want: []string{"transports: [https, ssh]", "  /var/lib/aries/.ssh/authorized_keys", "  /etc/ssh/sshd_config.d/00-aries.conf",
 				"  /etc/systemd/system/ariesd.service.d/keys.conf", "  (/var/lib/aries/.ssh/aries_keys)",
 				"  /etc/ssh/ssh_host_ecdsa384_key and /etc/ssh/sshd_config.d/00-aries-hostkeys.conf, which serves it with the default keys there are, on a machine this run installs first"},
@@ -808,7 +951,7 @@ func TestInstallServerProfiles(t *testing.T) {
 		{name: "SSH with the P-384 host key asked for", args: []string{"--enable-ssh", "--host-key", "p384"},
 			want:    []string{"  /etc/ssh/ssh_host_ecdsa384_key and /etc/ssh/sshd_config.d/00-aries-hostkeys.conf, which serves it"},
 			without: []string{"on a machine this run installs first"}},
-		{name: "SSH with Ed25519 alone", args: []string{"--enable-ssh", "--host-key", "ed25519"},
+		{name: "SSH with Ed25519 alone", args: []string{"--enable-ssh", "--host-key", "ed25519", "--legacy-signing"},
 			want: []string{"  /etc/ssh/sshd_config.d/00-aries.conf"}, without: []string{"00-aries-hostkeys.conf"}},
 		{name: "private, the company CA's files", args: []string{"--profile", "private", "--cert", "cert.pem", "--key", "key.pem"},
 			want:    []string{"profile: private", "transports: [https]", "https: https://aries.example.com, listening on :443, TLS by files", "  /etc/aries/tls/cert.pem", "  /etc/aries/tls/key.pem"},
@@ -819,7 +962,7 @@ func TestInstallServerProfiles(t *testing.T) {
 		{name: "airgapped", args: []string{"--profile", "airgapped", "--cert", "cert.pem", "--key", "key.pem", "--listen", ":8443"},
 			want:    []string{"profile: airgapped", "https: https://aries.example.com:8443, listening on :8443, TLS by files", "opens, if ufw is active: 8443/tcp"},
 			without: append([]string{"https.conf", "acme"}, sshFiles...)},
-		{name: "airgapped with an internal ACME server", args: []string{"--profile", "airgapped", "--tls", "acme", "--acme-directory", "https://ca.example.com/acme/directory"},
+		{name: "airgapped with an internal ACME server", args: []string{"--profile", "airgapped", "--tls", "acme", "--legacy-signing", "--acme-directory", "https://ca.example.com/acme/directory"},
 			want: []string{"https: https://aries.example.com, listening on :443, TLS by acme", "  /etc/systemd/system/ariesd.service.d/acme.conf"}, without: sshFiles},
 		{name: "SSH alone", args: []string{"--profile", "ssh-only"},
 			want:    []string{"profile: ssh-only", "transports: [ssh]", "  /etc/ssh/sshd_config.d/00-aries.conf", "  /var/lib/aries/.ssh/authorized_keys"},
@@ -1139,7 +1282,7 @@ func TestInstallServerRefusesMachine(t *testing.T) {
 			want = "this installer must run as root"
 		}
 	}
-	code, stderr := runInstallServer(t, "--admin", "alice", "--admin-key", "alice.pub", "--dry-run")
+	code, stderr := runInstallServer(t, "--admin", "alice", "--admin-key", "alice.pub", "--cert", "cert.pem", "--key", "key.pem", "--dry-run")
 	if code != 1 || !strings.Contains(stderr, want) || !strings.Contains(stderr, "\nfix: ") {
 		t.Errorf("install-server.sh, not as root on %s = exit %d, stderr:\n%s\nwant exit 1, %q and a fix: line", runtime.GOOS, code, stderr, want)
 	}

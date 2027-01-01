@@ -54,26 +54,27 @@ func jwksFile(t *testing.T, iss *oidctest.Issuer) string {
 	return path
 }
 
-// A provider that signs ES384 with a P-384 key, published with alg
-// ES384, is verified, and its token's Alg says so (docs/design/pqc.md
-// §5.4).
-func TestVerifyES384(t *testing.T) {
+// A provider that signs ES256 with a P-256 key, published with alg
+// ES256, is verified, and its token's Alg says so: the server refuses it
+// unless crypto: legacy_signing: allow is set (docs/design/pqc.md §5.4,
+// PQ-5), which it decides by Alg.
+func TestVerifyES256(t *testing.T) {
 	t.Parallel()
-	iss := oidctest.New(t, oidctest.ES384())
+	iss := oidctest.New(t, oidctest.ES256())
 	clk := newClock()
 	v, err := NewFileVerifier(baseConfig(iss, clk.Now), jwksFile(t, iss))
 	if err != nil {
 		t.Fatal(err)
 	}
 	var set jose.Set
-	if err := json.Unmarshal(iss.JWKS(), &set); err != nil || len(set.Keys) != 1 || set.Keys[0].Crv != "P-384" || set.Keys[0].Alg != jose.AlgES384 {
-		t.Fatalf("the stand-in's key set = %s, %v; want one P-384 key for ES384", iss.JWKS(), err)
+	if err := json.Unmarshal(iss.JWKS(), &set); err != nil || len(set.Keys) != 1 || set.Keys[0].Crv != "P-256" || set.Keys[0].Alg != jose.AlgES256 {
+		t.Fatalf("the stand-in's key set = %s, %v; want one P-256 key for ES256", iss.JWKS(), err)
 	}
 	now := clk.Now()
 	c, err := v.Verify(t.Context(), iss.Sign(map[string]any{"iss": iss.URL, "sub": "alice-sub", "aud": oidctest.ClientID,
 		"iat": now.Unix(), "exp": now.Add(5 * time.Minute).Unix(), "nonce": "n-1", "auth_time": now.Unix()}), Expect{Nonce: "n-1"})
-	if err != nil || c.Sub != "alice-sub" || c.Alg != jose.AlgES384 {
-		t.Errorf("Verify(an ES384 token) = %+v, %v; want sub alice-sub, signed ES384", c, err)
+	if err != nil || c.Sub != "alice-sub" || c.Alg != jose.AlgES256 {
+		t.Errorf("Verify(an ES256 token) = %+v, %v; want sub alice-sub, signed ES256", c, err)
 	}
 }
 
@@ -135,10 +136,10 @@ func TestVerifyClaims(t *testing.T) {
 			t.Parallel()
 			got, err := v.Verify(t.Context(), iss.Sign(tc.claims), tc.want)
 			if tc.err == nil {
-				// The stand-in provider signs ES256, which the server
-				// reports (docs/design/pqc.md §5.4, PQ-5).
-				if err != nil || got.Sub != "alice-sub" || got.Alg != jose.AlgES256 {
-					t.Errorf("Verify(%s) = %+v, %v; want sub alice-sub, signed ES256", tc.name, got, err)
+				// The stand-in provider signs ES384 (docs/design/pqc.md
+				// §5.4, PQ-5).
+				if err != nil || got.Sub != "alice-sub" || got.Alg != jose.AlgES384 {
+					t.Errorf("Verify(%s) = %+v, %v; want sub alice-sub, signed ES384", tc.name, got, err)
 				}
 				return
 			}
