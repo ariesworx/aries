@@ -309,14 +309,26 @@ helm install "$release" "$chart" -n "$ns" -f "$here/values.yaml" -f "$dir/instal
 	die "helm install did not finish" "read the control init Job's log (kubectl -n $ns logs job/$release-control-init --all-containers) and ariesd's (kubectl -n $ns logs deployment/$release -c ariesd)"
 kubectl -n "$ns" logs "job/$release-control-init" -c control-init | sed 's/^/control init: /'
 
-# aries, signed in: .aries.yaml names the server, its CA and your key.
+# aries, signed in: .aries.yaml names the server, its CA and your key,
+# each by a path relative to DIR, as aries takes them (a committed file
+# may name only what is inside its repository). A key of yours elsewhere
+# is named by ARIES_KEY_FILE instead.
+if [ "$key" = "$dir/$principal.key" ]; then
+	keyline="key: $principal.key"
+	keyenv=
+else
+	keyline=
+	keyenv="ARIES_KEY_FILE=$key "
+	ARIES_KEY_FILE=$key
+	export ARIES_KEY_FILE
+fi
 cat >"$dir/.aries.yaml" <<EOF
 # Written by up.sh, for an evaluation on Kubernetes.
 project: $project
 server:
   url: https://localhost:$port
-  ca: $dir/ca.crt
-key: $key
+  ca: ca.crt
+$keyline
 EOF
 chmod 0644 "$dir/.aries.yaml"
 if [ -z "$aries" ]; then
@@ -364,9 +376,10 @@ What up.sh made:
 
 Use it:
   cd $dir
-  $aries ready
-  $aries create "Try aries" -t task
-  $aries setup claude-code --write      # in a project of yours, with this .aries.yaml
+  $keyenv$aries ready
+  $keyenv$aries create "Try aries" -t task
+  # For a project of yours, copy .aries.yaml and ca.crt to its top, then:
+  $aries setup claude-code --write
 
 Upgrade it (a dump to aries-dumps first, if the new ariesd migrates):
   helm upgrade $release $chart -n $ns -f $here/values.yaml -f $dir/install.yaml

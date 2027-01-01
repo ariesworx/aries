@@ -1,10 +1,22 @@
 package scripts_test
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
+	"math/big"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/ariesworx/aries/internal/client"
 )
 
 // The Kubernetes files that name images and the Postgres role: the
@@ -77,6 +89,58 @@ func TestKindPostgresSQLIsTheGuides(t *testing.T) {
 			t.Errorf("%s runs %q, which is no line of step 2's block (less the password):\n%s", kindPostgres, m[1], strings.Join(lines, "\n"))
 		}
 	}
+}
+
+// up.sh's .aries.yaml is one aries takes: loaded from DIR, with the CA
+// and the key by paths relative to it, since aries refuses an absolute
+// one (a committed file may name only what is in its repository).
+func TestKindUpAriesConfig(t *testing.T) {
+	t.Parallel()
+	up := read(t, kindUp)
+	body := match(t, up, "up.sh's .aries.yaml", "(?s)cat >\"\\$dir/.aries.yaml\" <<EOF\n(.*?\n)EOF\n")
+	if !strings.Contains(up, "\tkeyline=\"key: $principal.key\"\n") {
+		t.Fatalf("%s no longer sets keyline to the key's name in DIR", kindUp)
+	}
+	for _, keyline := range []string{"key: admin.key", ""} {
+		dir := t.TempDir()
+		yaml := strings.NewReplacer("$project", "00000000-0000-4000-8000-000000000000", "$port", "8443", "$keyline", keyline).Replace(body)
+		if err := os.WriteFile(filepath.Join(dir, ".aries.yaml"), []byte(yaml), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "ca.crt"), testCA(t), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		c, err := client.LoadConfig(dir)
+		if err != nil {
+			t.Fatalf("key line %q: aries refuses up.sh's .aries.yaml:\n%s\n%v", keyline, yaml, err)
+		}
+		if _, err := c.Roots(); err != nil {
+			t.Errorf("key line %q: server.ca: %v", keyline, err)
+		}
+		k, err := c.KeyPath()
+		if err != nil || (keyline != "") != (k == filepath.Join(dir, "admin.key")) {
+			t.Errorf("key line %q: key %q, %v", keyline, k, err)
+		}
+	}
+}
+
+// testCA is a self-signed CA's certificate in PEM, as up.sh's ca.crt.
+func testCA(t *testing.T) []byte {
+	t.Helper()
+	k, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "Aries evaluation CA"},
+		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour),
+		IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign,
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &k.PublicKey, k)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
 }
 
 // The image kind.sh makes its TLS handshake with is deploy/docker's

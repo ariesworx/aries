@@ -58,8 +58,10 @@ What it does, in order:
    beside the script and `DIR/install.yaml`, which it writes: the image,
    the project's UUID, the admin and the port. `control init` runs as
    its pre-install hook, then ariesd starts.
-7. **aries, signed in**: `DIR/.aries.yaml` names the server, the CA and
-   your key, and the script runs `aries ready` against it.
+7. **aries, signed in**: `DIR/.aries.yaml` names the server, and the CA
+   and your key by paths relative to `DIR`, as aries takes them; a key
+   of yours outside `DIR` is named by `ARIES_KEY_FILE` instead, which
+   the script prints. It then runs `aries ready` against the server.
 
 Outside the cluster it leaves only `DIR`, mode 0700: the CA's
 certificate, your key if it made it, `.aries.yaml`, `install.yaml` and
@@ -175,8 +177,8 @@ keys. None of them goes in the values. `NS` is the namespace:
    ([Settings](../server.md#settings), `record_machine`). Make it once:
 
    ```sh
-   kubectl -n NS create secret generic aries-stand-in \
-     --from-file=principals.key=<(openssl rand -hex 32)
+   openssl rand -hex 32 |
+     kubectl -n NS create secret generic aries-stand-in --from-file=principals.key=/dev/stdin
    ```
 
 4. **The first principals' keys**: a ConfigMap whose key
