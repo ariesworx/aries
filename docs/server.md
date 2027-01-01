@@ -1121,9 +1121,8 @@ login:
   9449): presented without a proof by that key it is refused, so a token
   copied off the machine is useless. The key is P-384, its proofs ES384;
   an `aries` older than ES384, or one signing in at a server older than
-  it, makes a P-256 key and proves ES256, which the server accepts until
-  R2, the release after the one that added ES384, refuses it ([Moving
-  off ES256](#moving-off-es256)). It lasts `token_lifetime` and nothing
+  it, makes a P-256 key and proves ES256, which the server refuses by
+  default ([Moving off ES256](#moving-off-es256)). It lasts `token_lifetime` and nothing
   renews it (decision 58): the next day, `aries login` again. A
   sign-in's scopes are those `aries login` asks for, `cli` and `mcp`; a
   client may ask for either alone. An op is checked
@@ -1188,29 +1187,39 @@ the metadata, `/oauth/token` and `/oauth/revoke` alone.
 #### Moving off ES256
 
 NIST disallows signing with P-256, and so ES256, after 31 December
-2027, and Aries refuses it sooner ([the post-quantum plan,
-§5.4](design/pqc.md#54-p3-authentication-keys-off-p-256-and-ed25519)),
-in three releases the plan calls R1, R2 and R3:
+2027, and Aries refuses it by default from this release ([the
+post-quantum plan,
+§5.4](design/pqc.md#54-p3-authentication-keys-off-p-256-and-ed25519)):
 
-- **DPoP proofs.** From R1, the release that added ES384, `aries` makes
-  a P-384 key and proves ES384 at a server that lists `ES384`, and the
-  server still accepts ES256. **R2 refuses ES256 proofs by default**,
-  with a setting that allows them until R3, which ships by 31 March
-  2027 and removes the setting: a sign-in bound to a P-256 key is then
-  refused, and its holder runs `aries login` again with an `aries` of
-  R1 or later.
-- **Providers' tokens.** An ID token or a workload token a provider or
-  a platform signed ES256 is accepted until **31 March 2027**, and
-  refused from R3; ask the provider to sign RS256 or ES384, which are
-  accepted after it.
+- **DPoP proofs.** `aries` makes a P-384 key and proves ES384 at a
+  server that lists `ES384`. **The server refuses ES256 proofs by
+  default**, and lists `ES384` alone in `dpop_algs`: a sign-in bound to
+  a P-256 key, made by an `aries` older than ES384 or at an older
+  server, is refused at the token endpoint and at `/v1/connect`
+  (counted as `dpop_alg`), and its holder runs `aries login` again with
+  this release's `aries`. `aries` itself refuses such a kept sign-in
+  before it sends anything, and refuses to make a P-256 key for a
+  server that lists `ES256` alone, with a fix naming the server's
+  upgrade.
+- **Providers' tokens.** **An ID token or a workload token a provider
+  or a platform signed ES256 is refused by default**, with a fix that
+  tells the person to ask the operator; ask the provider to sign RS256
+  or ES384, which are accepted. Keycloak signs ES384 with an
+  `ecdsa-generated` key of curve P-384 and a client's
+  `id.token.signed.response.alg` of `ES384`; GitHub Actions, Google
+  Cloud and Azure sign RS256.
+- **`crypto.legacy_signing: allow`** in ariesd's config keeps both, and
+  is removed in a release by **31 March 2027** (R3): the next
+  subsection.
 
-Until then the server logs ES256 signatures it accepts as
-`signin.legacy_alg`, at warn: `signed` says what was signed (`dpop` at
-a sign-in's grant, and then at most once an hour at the connections it
-makes; `id_token` or `workload_token` at a sign-in), with the sign-in's
-`principal`, `provider` and `grant`, and never a token. To find whom to
-have sign in again, and which providers to ask, with `log_format` text
-or json:
+The server logs every ES256 signature it meets as `signin.legacy_alg`,
+at warn: `signed` says what was signed (`dpop` at a sign-in's grant,
+and then at most once an hour at the connections it makes; `id_token`
+or `workload_token` at a sign-in), with the sign-in's `principal`,
+`provider` and `grant`, and never a token. A provider's token refused
+by default is logged so too, with no principal or grant, so the line
+names the provider to move. To find whom to have sign in again, and
+which providers to ask, with `log_format` text or json:
 
 ```sh
 journalctl -u ariesd -g 'signin\.legacy_alg'
@@ -1394,7 +1403,7 @@ to its principal's role alone, as over SSH.
 
 | `mode` | The certificate | Needs |
 |---|---|---|
-| `acme` | From an ACME server: Let's Encrypt, or an internal one's `directory` (step-ca, say), with which ACME needs no internet. ariesd answers the TLS-ALPN-01 challenge on the listener itself, so nothing else listens; the ACME server reaches port 443 | A DNS name that leads to the machine; the `cache` directory, mode 0700, which ariesd makes and which holds the account's key and the certificates; under systemd, `ReadWritePaths` for it (below) |
+| `acme` | **Refused by default** ([Moving off ACME](#moving-off-acme)), taken only under `crypto.legacy_signing: allow`. From an ACME server: Let's Encrypt, or an internal one's `directory` (step-ca, say), with which ACME needs no internet. ariesd answers the TLS-ALPN-01 challenge on the listener itself, so nothing else listens; the ACME server reaches port 443 | A DNS name that leads to the machine; the `cache` directory, mode 0700, which ariesd makes and which holds the account's key and the certificates; under systemd, `ReadWritePaths` for it (below) |
 | `files` | The operator's: a certificate chain, leaf first, and its key, in PEM, from the company's or the site's CA. ariesd reads them again at the first handshake after either changes, with no restart; a pair that does not read is logged once (`tls.cert_reload_failed`) and the certificate served is kept | The key file mode 0600 (ariesd refuses one others may read), owned by the user ariesd runs as |
 | `proxy` | None at ariesd: plain HTTP behind a proxy or load balancer that terminates TLS ([Behind a proxy](#behind-a-proxy)) | `trusted`: the proxy's addresses, or networks in CIDR form; one of IPv4 written in IPv6's form (`::ffff:10.0.0.0/104`) is taken as IPv4's, as a peer's address is |
 
@@ -1427,6 +1436,45 @@ systemctl daemon-reload
 `RestrictAddressFamilies` already allows `AF_INET` and `AF_INET6`. The
 [AppArmor profiles](#confine-ariesd-with-apparmor) allow the listener,
 the capability, `/etc/aries/tls` and the ACME cache.
+
+#### Moving off ACME
+
+The ACME client ariesd uses makes a P-256 certificate key, or RSA 2048,
+and cannot be told otherwise, and NIST disallows signing with P-256
+after 31 December 2027 ([pqc.md
+§5.4](design/pqc.md#54-p3-authentication-keys-off-p-256-and-ed25519),
+PQ-9). So `mode: acme` is refused at start by default, with this fix:
+use `mode: files` with a certificate of your own whose key is P-384 or
+ML-DSA. With a CA of your own (step-ca, say), or any CA that signs a
+request you make:
+
+```sh
+install -d -o aries -g aries -m 0700 /etc/aries/tls
+openssl ecparam -name secp384r1 -genkey -noout -out /etc/aries/tls/key.pem
+openssl req -new -key /etc/aries/tls/key.pem -subj /CN=aries.example.com \
+  -addext subjectAltName=DNS:aries.example.com -out /etc/aries/tls/request.csr
+chown aries:aries /etc/aries/tls/key.pem && chmod 0600 /etc/aries/tls/key.pem
+```
+
+Have the CA sign `request.csr`, save the chain, leaf first, as
+`/etc/aries/tls/cert.pem`, and set:
+
+```yaml
+https:
+  tls:
+    mode: files
+    files:
+      cert: /etc/aries/tls/cert.pem
+      key: /etc/aries/tls/key.pem
+```
+
+ariesd reads the pair again when either changes, so renewing is
+replacing the two files. Clients that trust a public CA need a
+certificate from one that issues P-384 keys; those that trust the
+site's CA name it as `server.ca` in `.aries.yaml`.
+`crypto.legacy_signing: allow` keeps ACME until a release by 31 March
+2027 removes the setting; the ACME validator's exemption from
+`key_exchange: hybrid` ([Key exchange](#key-exchange)) holds under it.
 
 ### Key exchange
 
@@ -5793,10 +5841,11 @@ Postgres it was tested with.
 
 ## Rotating the host key
 
-Every `.aries.yaml` pins the server's host key, Ed25519 or, from R1 of
-the post-quantum plan, also P-384 ([Adding a P-384 host
+Every `.aries.yaml` pins the server's host key, P-384 or, for an older
+`aries`, also Ed25519 ([Adding a P-384 host
 key](#adding-a-p-384-host-key)), and `aries` refuses a server that
-presents another. To change the key without
+presents another, or an Ed25519 or P-256 key unless
+`crypto.legacy_signing: allow` is set. To change the key without
 refusing every client at once, list the new key beside the old before
 sshd presents it, and remove the old one after. `aries` connects when the
 server presents any key the file pins (`server.host_keys`, [Connect a
@@ -5807,8 +5856,8 @@ ariesd's side: the host key is sshd's, not part of Aries's protocol.
    sshd keeps presenting:
 
    ```sh
-   ssh-keygen -q -t ed25519 -N '' -C '' -f /etc/ssh/ssh_host_ed25519_key.next
-   ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.next.pub
+   ssh-keygen -q -t ecdsa -b 384 -N '' -C '' -f /etc/ssh/ssh_host_ecdsa384_key.next
+   ssh-keygen -lf /etc/ssh/ssh_host_ecdsa384_key.next.pub
    ```
 
    The second command prints the new fingerprint.
@@ -5840,12 +5889,12 @@ ariesd's side: the host key is sshd's, not part of Aries's protocol.
 
    ```sh
    cd /etc/ssh
-   mv ssh_host_ed25519_key ssh_host_ed25519_key.old
-   mv ssh_host_ed25519_key.pub ssh_host_ed25519_key.old.pub
-   mv ssh_host_ed25519_key.next ssh_host_ed25519_key
-   mv ssh_host_ed25519_key.next.pub ssh_host_ed25519_key.pub
+   mv ssh_host_ecdsa384_key ssh_host_ecdsa384_key.old
+   mv ssh_host_ecdsa384_key.pub ssh_host_ecdsa384_key.old.pub
+   mv ssh_host_ecdsa384_key.next ssh_host_ecdsa384_key
+   mv ssh_host_ecdsa384_key.next.pub ssh_host_ecdsa384_key.pub
    sshd -t && systemctl try-reload-or-restart ssh
-   ssh-keyscan -t ed25519 localhost | ssh-keygen -lf -
+   ssh-keyscan -t ecdsa-sha2-nistp384 localhost | ssh-keygen -lf -
    ```
 
    The last command prints the new fingerprint. A checkout that pins
@@ -5855,7 +5904,7 @@ ariesd's side: the host key is sshd's, not part of Aries's protocol.
 
 5. **Remove the old key** from every `.aries.yaml`, back to
    `host_key: SHA256:…` with the new fingerprint, and commit. Once no
-   file pins it, delete `ssh_host_ed25519_key.old*` and take a new
+   file pins it, delete `ssh_host_ecdsa384_key.old*` and take a new
    backup of the host key ([Backups and restore](#backups-and-restore)).
 
 `aries admin project add` prints the new project's `.aries.yaml` with
@@ -5871,14 +5920,17 @@ move or drop.
 
 ### Adding a P-384 host key
 
-From R1 of the post-quantum plan, `aries` asks for an ML-DSA-87,
-ML-DSA-65, P-384 or Ed25519 host key, in that order, and sshd presents
-the first of them it holds ([Moving off Ed25519 and
+`aries` asks for an ML-DSA-87, ML-DSA-65, P-384, Ed25519 or P-256 host
+key, in that order, and sshd presents the first of them it holds; **it
+refuses an Ed25519 or P-256 host key by default**, pinned or not, with
+a fix naming this section, unless `.aries.yaml` sets
+`crypto.legacy_signing: allow` ([Moving off Ed25519 and
 P-256](#moving-off-ed25519-and-p-256)). An sshd with Ubuntu's own keys
 (Ed25519, P-256 and RSA) presents Ed25519; one that also holds a P-384
-key presents that to an R1 `aries`, and Ed25519 to an older one, which
-asks for Ed25519 alone. So **pin the new key's fingerprint beside the
-Ed25519 key's before sshd serves it**, and keep both.
+key presents that to this release's `aries`, and Ed25519 to an older
+one, which asks for Ed25519 alone. So **pin the new
+key's fingerprint beside the Ed25519 key's before sshd serves it**, and
+keep both while an older `aries` connects.
 
 [The installer](#with-the-installer) does this on a machine it sets up
 for the first time, with SSH on: it makes the P-384 key, serves it, and
@@ -5921,53 +5973,110 @@ sshd -t && systemctl try-reload-or-restart ssh
 ssh-keyscan -t ecdsa-sha2-nistp384 localhost | ssh-keygen -lf -
 ```
 
-The last command prints the P-384 fingerprint, the one an R1 `aries`
-now sees. Keep the Ed25519 pin while any `aries` older than R1
-connects.
+The last command prints the P-384 fingerprint, the one this release's
+`aries` now sees. Keep the Ed25519 pin while any older `aries`
+connects: it asks for Ed25519 alone. A pin of the Ed25519 key alone is
+refused by this release's `aries`, with the fix above.
 
 ## Moving off Ed25519 and P-256
 
 NIST disallows signing with Ed25519 and P-256 after 31 December 2027;
-Aries's deadline is 31 March 2027, with one release's notice ([the
-post-quantum plan,
-§5.4](design/pqc.md#54-p3-authentication-keys-off-p-256-and-ed25519)),
-in three releases the plan calls R1, R2 and R3. R1 takes every key type,
-as before, and says what is coming:
+Aries's deadline is 31 March 2027 ([the post-quantum plan,
+§5.4](design/pqc.md#54-p3-authentication-keys-off-p-256-and-ed25519)).
+**This release refuses Ed25519 and P-256 signatures by default**, in
+ariesd and in `aries`, and **`crypto.legacy_signing: allow`** keeps
+them, warned, until a release by **31 March 2027** removes the setting.
+A server coming from v0.12.0 has had no release of warning, so read
+[Before upgrading](#before-upgrading) first.
 
-- **User keys.** `aries admin key add` of an Ed25519 or P-256 key
-  takes it, with a warning that R2 refuses those types by default;
-  `aries admin status` counts the store's keys by
-  type and says how many are of a type to be refused. A person makes a
-  P-384 key with `ssh-keygen -t ecdsa -b 384` and has an admin add it.
-  An ML-DSA key verifies, but OpenSSH writes none: `aries` reads one
-  only as a PKCS #8 PEM file named by `ARIES_KEY_FILE` or `key:`.
-- **`keys: accept:`** lists the types the server takes, now: `aries
-  admin key add` refuses another type with a fix, the keys file leaves
-  a stored key of another type out (logged as `keys_file.key_left_out`,
-  at warn, when the keys it leaves out change), the handshake refuses a
-  connection such a key signed in by a keys file written before, and
-  the key proof over HTTPS refuses it once proved (`key_type`). A key of
-  the hand-maintained `authorized_keys` file of another type is refused
-  by the key proof too, and logged as `authorized_keys.key_type` when
-  the file or the setting changes; sshd still reads that file as you
-  wrote it, so remove the line to keep the key out over SSH. `ariesd
-  control init` imports every key it reads, and says which are of a
-  type the server will not take or that is to be refused. Leave the
-  setting out to take every type.
-- **Security keys** (`sk-ssh-ed25519@openssh.com`,
-  `sk-ecdsa-sha2-nistp256@openssh.com`) are Ed25519 and P-256, and no
-  security key of another algorithm exists. They are taken, with a
-  warning, until **31 December 2027**, unless `keys: accept:` lists types
-  and leaves theirs out, which refuses them as any type it leaves out.
-  Each one's line in the keys file ends then (`expiry-time`), so that
-  sshd refuses it on time; from 1 January 2028, on the store's clock,
-  the connections they signed in are closed, and `aries admin key add`,
-  the handshake and the key proof refuse them.
-- **Host keys.** From R1, `aries` asks for ML-DSA and P-384 host keys
-  before Ed25519, and the installer serves a P-384 key on a new server
-  ([Adding a P-384 host key](#adding-a-p-384-host-key)).
-- **R2** refuses Ed25519 and P-256 keys by default, with a setting that
-  allows them until R3, which ships by 31 March 2027 and removes it.
+What is refused, each with a fix that names the next step:
+
+- **User keys** `ssh-ed25519` and `ecdsa-sha2-nistp256`. `aries admin
+  key add` refuses them; the keys file leaves a stored one out (logged
+  as `keys_file.key_left_out`, at warn, when the keys it leaves out
+  change), so sshd refuses it; the handshake refuses a connection such
+  a key signed in by a keys file written before; and the key proof over
+  HTTPS refuses it once proved (`key_type`), telling its holder to make
+  a P-384 key. The keys stay in the store, and come back if the setting
+  is set. `aries admin status` counts the store's keys by type and says
+  how many are refused. A person makes a P-384 key with `ssh-keygen -t
+  ecdsa -b 384` and has an admin add it. An ML-DSA key verifies, but
+  OpenSSH writes none: `aries` reads one only as a PKCS #8 PEM file
+  named by `ARIES_KEY_FILE` or `key:`.
+- **Host keys.** `aries` refuses a server whose SSH host key is Ed25519
+  or P-256, pinned or not ([Adding a P-384 host
+  key](#adding-a-p-384-host-key)).
+- **DPoP proofs and providers' tokens signed ES256** ([Moving off
+  ES256](#moving-off-es256)).
+- **ACME**, whose certificates are P-256 ([Moving off
+  ACME](#moving-off-acme)).
+
+`keys: accept:` lists the types the server takes within what
+`crypto.legacy_signing` allows: `aries admin key add` refuses another
+type with a fix, the keys file leaves a stored key of another type out,
+and the handshake and the key proof refuse it, as above. Listing
+`ssh-ed25519` or `ecdsa-sha2-nistp256` without `crypto.legacy_signing:
+allow` stops the start, so that the list cannot keep them past the
+setting's removal. A key of the hand-maintained `authorized_keys` file
+of a type the server does not take is refused by the key proof too,
+and logged as `authorized_keys.key_type` when the file or the setting
+changes; sshd still reads that file as you wrote it, so remove the line
+to keep the key out over SSH. `ariesd control init` imports every key
+it reads, and says which are of a type the server will not take. Leave
+`keys: accept:` out to take every type the default allows.
+
+**Security keys** (`sk-ssh-ed25519@openssh.com`,
+`sk-ecdsa-sha2-nistp256@openssh.com`) are Ed25519 and P-256, and no
+security key of another algorithm exists. They are not refused with
+the rest: they are taken, with a warning, until **31 December 2027**,
+with or without the setting, unless `keys: accept:` lists types and
+leaves theirs out. Each one's line in the keys file ends then
+(`expiry-time`), so that sshd refuses it on time; from 1 January 2028,
+on the store's clock, the connections they signed in are closed, and
+`aries admin key add`, the handshake and the key proof refuse them.
+
+**`crypto.legacy_signing: allow`** goes in ariesd's config:
+
+```yaml
+crypto:
+  legacy_signing: allow
+```
+
+ariesd then takes Ed25519 and P-256 keys, ES256 proofs and tokens, and
+ACME, as before, warns at start (`crypto.legacy_signing_allowed`), and
+`aries admin status` says so on a line of its own. On a client, the
+same lines in `.aries.yaml` take an Ed25519 or P-256 host key and a
+P-256 DPoP key; `aries doctor` notes it, `prime` says it, and an
+ordinary command warns once a day for each server. Each setting is
+removed in a release by 31 March 2027; move off what it keeps, then
+remove it.
+
+### Before upgrading
+
+From v0.12.0, before you install this release:
+
+1. **User keys.** Run `aries admin status`: its `keys by type` line
+   counts Ed25519 and P-256 keys. Have each holder make a P-384 key
+   (`ssh-keygen -t ecdsa -b 384`) and an admin add it, beside the old
+   one; `aries admin key list NAME` shows each key's type. Services and
+   agents with a key in `ARIES_PRIVATE_KEY` or a key file get a new one
+   the same way.
+2. **Host key**, with SSH on. Add a P-384 host key and pin its
+   fingerprint, beside the Ed25519 key's, in every `.aries.yaml`
+   ([Adding a P-384 host key](#adding-a-p-384-host-key)), and wait for
+   clients to pick it up.
+3. **Certificates.** With `mode: acme`, move to `mode: files` with a
+   P-384 or ML-DSA certificate ([Moving off ACME](#moving-off-acme)).
+4. **Providers.** Find providers that sign ES256 (`journalctl -u ariesd
+   -g 'signin\.legacy_alg'`) and have them sign RS256 or ES384.
+5. **Sign-ins.** Each person's sign-in from before holds a P-256 key
+   if their `aries` was older than ES384; they run `aries login` again
+   after the upgrade, as the refusal says.
+
+Or set `crypto.legacy_signing: allow` in ariesd's config first, and
+the same in each `.aries.yaml` whose server's host key is Ed25519,
+upgrade, and do the steps before a release by 31 March 2027 removes
+the setting.
 
 ## Backups and restore
 

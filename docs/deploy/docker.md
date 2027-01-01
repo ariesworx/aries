@@ -54,7 +54,7 @@ or a key is refused.
   ([Troubleshooting](#troubleshooting)).
 - **Go**, at the `go` line in [go.mod](../../go.mod), to build `aries` from
   the same checkout, so client and server speak the same protocol.
-- **An SSH key**, such as `~/.ssh/id_ed25519`. If it has a passphrase,
+- **An SSH key**, such as `~/.ssh/id_ecdsa`, a P-384 key (`ssh-keygen -t ecdsa -b 384`): the server refuses Ed25519 and P-256 keys by default. If it has a passphrase,
   load it into ssh-agent (`ssh-add -l` lists it).
 
 ## Start it
@@ -64,7 +64,7 @@ Run everything from the repository root, on the branch you want to test.
 
 ```sh
 export COMPOSE_FILE=deploy/docker/compose.yaml
-export ARIES_KEYS="alice $(cat ~/.ssh/id_ed25519.pub)"
+export ARIES_KEYS="alice $(cat ~/.ssh/id_ecdsa.pub)"
 docker compose up -d --build --wait
 docker compose logs --no-log-prefix aries | awk '/test server ready/ { out = "" } { out = out $0 "\n" } END { printf "%s", out }'
 ```
@@ -112,7 +112,7 @@ on the volume.
 
 | Variable | Default | Sets |
 |---|---|---|
-| `ARIES_KEYS` | none | The principals: one `NAME TYPE KEY` line per key, such as `alice ssh-ed25519 AAAA…`. A file mounted at `/etc/aries-keys` adds lines. A start that gives keys rewrites `authorized_keys` with them, and one that gives none keeps the file. Each start also copies them into the control database (`ariesd control init`), where they stay: dropping a name here does not remove it, so remove it with `aries admin principal disable NAME` or `aries admin key remove FINGERPRINT`. Everyone new, but the admins, becomes a member of the first project. A start does not undo what an admin did with `aries admin`: someone removed from the first project stays removed, a disabled principal stays disabled, and a key removed from the control database stays out of it, each reported in the container's log. One thing it cannot do for you: a key still listed here is still a line of `authorized_keys`, where sshd accepts it whatever the control database holds, so to revoke a key, take it out of `ARIES_KEYS` as well, or disable its principal ([What a restart keeps](#what-a-restart-keeps)) |
+| `ARIES_KEYS` | none | The principals: one `NAME TYPE KEY` line per key, such as `alice ecdsa-sha2-nistp384 AAAA…`. A file mounted at `/etc/aries-keys` adds lines. A start that gives keys rewrites `authorized_keys` with them, and one that gives none keeps the file. Each start also copies them into the control database (`ariesd control init`), where they stay: dropping a name here does not remove it, so remove it with `aries admin principal disable NAME` or `aries admin key remove FINGERPRINT`. Everyone new, but the admins, becomes a member of the first project. A start does not undo what an admin did with `aries admin`: someone removed from the first project stays removed, a disabled principal stays disabled, and a key removed from the control database stays out of it, each reported in the container's log. One thing it cannot do for you: a key still listed here is still a line of `authorized_keys`, where sshd accepts it whatever the control database holds, so to revoke a key, take it out of `ARIES_KEYS` as well, or disable its principal ([What a restart keeps](#what-a-restart-keeps)) |
 | `ARIES_ADMINS` | the first name | The server [admins](../server.md#admins), comma-separated. They reach every project and need no membership |
 | `ARIES_PROJECT` | random | The project UUID, used on the first start only |
 | `ARIES_HTTPS_PORT` | `8443` | The HTTPS listener's port on 127.0.0.1, which the server's URL names |
@@ -163,7 +163,7 @@ server.
 and add it as alice, the admin. Nothing restarts:
 
 ```sh
-ssh-keygen -q -t ed25519 -N '' -C bob@example.com -f ~/aries-scratch/bob
+ssh-keygen -q -t ecdsa -b 384 -N '' -C bob@example.com -f ~/aries-scratch/bob
 cd ~/aries-scratch && ./aries admin principal add bob --pubkey ~/aries-scratch/bob.pub
 ```
 
@@ -396,10 +396,10 @@ a minute on an Apple silicon Mac. `ARIES_IDENTITY_PORT` sets the port,
 | Discovery | `http://keycloak.localhost:8180/realms/aries/.well-known/openid-configuration` |
 | Admin console | `http://keycloak.localhost:8180/admin/`, user `admin` |
 | People | `alice@example.com` and `bob@example.com` (usernames `alice` and `bob`), addresses verified |
-| `aries-cli` | Public, for `aries login`: the code flow with PKCE (S256 required), redirects to `http://127.0.0.1/*` on any port and to Keycloak's own code page (`urn:ietf:wg:oauth:2.0:oob`), the device grant on for testing, ID tokens signed ES256, no refresh tokens |
+| `aries-cli` | Public, for `aries login`: the code flow with PKCE (S256 required), redirects to `http://127.0.0.1/*` on any port and to Keycloak's own code page (`urn:ietf:wg:oauth:2.0:oob`), the device grant on for testing, ID tokens signed ES384, no refresh tokens |
 | `aries-server` | Confidential, standing for the server: the code flow with PKCE, for a code the server exchanges itself, with the server's callback, `https://localhost:ARIES_HTTPS_PORT/auth/callback`, among its redirects; its secret in `aries-server.secret` |
 | `ci-example` | A service principal: the client-credentials grant only, its tokens for the audience `aries.example.com`, with made-up claims in the shape of a GitHub Actions token (`repository_id`, `repository`, `ref`, `workflow_ref`) for trust rules to match; its secret in `ci-example.secret` |
-| Claims | ID tokens carry `email`, `email_verified`, `nonce` (the one sent) and `auth_time`; the realm has an ES256 key beside the default RS256 one; tokens live five minutes |
+| Claims | ID tokens carry `email`, `email_verified`, `nonce` (the one sent) and `auth_time`; the realm has an ES384 key (P-384) beside the default RS256 one, since ariesd refuses ES256 by default; tokens live five minutes |
 
 **The passwords and secrets.** The first start generates the admin's
 password, alice's and bob's, and the two client secrets, and writes
@@ -465,7 +465,7 @@ docker compose --profile identity exec keycloak /opt/aries/identity.sh show
 ### Sign in at it
 
 ```sh
-ARIES_KEYS="alice $(cat ~/.ssh/id_ed25519.pub)" ARIES_IDENTITY=1 docker compose --profile identity up -d --wait
+ARIES_KEYS="alice $(cat ~/.ssh/id_ecdsa.pub)" ARIES_IDENTITY=1 docker compose --profile identity up -d --wait
 aries admin invite add bob bob@example.com --provider keycloak   # as alice, the server admin
 ```
 
@@ -549,7 +549,7 @@ never changes the files it runs from.
    stack changes with them:
 
    ```sh
-   COMPOSE_PROJECT_NAME=NAME ARIES_KEYS="alice $(cat ~/.ssh/id_ed25519.pub)" ARIES_TELEMETRY=1 \
+   COMPOSE_PROJECT_NAME=NAME ARIES_KEYS="alice $(cat ~/.ssh/id_ecdsa.pub)" ARIES_TELEMETRY=1 \
      docker compose --profile observe up -d --build --wait
    ```
 
@@ -777,7 +777,7 @@ Keycloak's and 17 the sign-in's through the server:
 - **One issuer.** The discovery document from your machine and from
   the server's container, by name, names the same issuer, offers PKCE
   with S256 and the device grant, and lists `auth_time`, `email` and
-  `nonce`; the key set has an ES256 and an RS256 signing key.
+  `nonce`; the key set has an ES384 and an RS256 signing key.
 - **The realm.** `identity.sh show` lists the three clients as above,
   alice and bob with verified addresses, and every secret's file 0600
   in a 0700 directory; and none of the generated passwords and secrets
@@ -785,7 +785,7 @@ Keycloak's and 17 the sign-in's through the server:
 - **A sign-in, as a browser makes one.** alice signs in to `aries-cli`
   by the code flow with PKCE, a nonce and `prompt=login`, to a loopback
   redirect with the state sent; the ID token for the code is signed
-  ES256 and carries the issuer, `aud` `aries-cli`, the nonce sent,
+  ES384 and carries the issuer, `aud` `aries-cli`, the nonce sent,
   `auth_time`, `email` `alice@example.com` and `email_verified` true,
   and no refresh token comes with it. A second code, exchanged with the
   wrong PKCE verifier, is refused (`invalid_grant`).
@@ -824,7 +824,7 @@ from your machine: both containers became healthy; neither could open
 a connection to an address or a name outside (`1.1.1.1:443`,
 `example.com:443`); no port was published; `identity.sh show` listed
 the realm as above; and from the server's container, by name, the
-discovery document named the issuer, the key set had the ES256 and
+discovery document named the issuer, the key set had the ES384 and
 RS256 keys, and a client-credentials token for `ci-example` came back
 with the issuer, `aries.example.com` and the made-up claims.
 
@@ -875,6 +875,7 @@ covers what `aries` and ariesd say. These are the test server's own:
 | `aries: key: in .aries.yaml names a file outside the repository, "…"` | `.aries.yaml` is committed, so its `key:` may name only a file inside the repository | Remove the line and set `ARIES_KEY_FILE` to the file's path instead |
 | `aries: localhost:2222 accepted no key` for a key added with `aries admin` | sshd did not find the key in either file | `docker compose logs` shows what sshd and ariesd said, and [Look inside](#look-inside) shows the keys file |
 | `aries: host key mismatch for localhost` after `docker compose down -v` | The volume held the host key and the project, and the next start made new ones | Save the newly printed block as `.aries.yaml` |
+| `aries: host key mismatch for localhost`, a `ecdsa-sha2-nistp384` key, after an upgrade, on a volume made before | sshd serves a P-384 host key, made at the first start after the upgrade, since `aries` refuses an Ed25519 one by default ([Moving off Ed25519 and P-256](../server.md#moving-off-ed25519-and-p-256)) | Replace the fingerprint in `.aries.yaml` with the one the start printed |
 
 ## Look inside
 

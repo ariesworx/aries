@@ -37,9 +37,10 @@ server:
 | `server.host` | The server's host name or address, for SSH | required without `url` |
 | `server.port` | The SSH port | `22` |
 | `server.user` | The account ariesd runs as | `aries` |
-| `server.host_key` | The server's ED25519 host key fingerprint, `SHA256:…` | required with `host`, or `host_keys` |
+| `server.host_key` | The server's host key fingerprint, `SHA256:…`: P-384, since an Ed25519 or P-256 host key is refused unless `crypto.legacy_signing` is `allow` | required with `host`, or `host_keys` |
 | `server.host_keys` | A list of such fingerprints, in place of `host_key`, while the server's host key is rotated ([below](#the-host-key-is-pinned)) | none |
 | `server.iap` | Reach the server through Google Cloud IAP ([below](#servers-without-a-public-ip-google-cloud-iap)) | off |
+| `crypto.legacy_signing` | Left out, `aries` refuses Ed25519 and P-256 signatures where it checks or makes them: an SSH host key `ssh-ed25519` or `ecdsa-sha2-nistp256`, pinned or not; a DPoP key for a server that accepts ES256 alone; and a kept sign-in whose DPoP key is P-256, whose fix is `aries login`. `allow` takes them until a release by 31 March 2027 removes the setting; `aries doctor` notes it, `prime` says it, and an ordinary command warns once a day for each server ([Moving off Ed25519 and P-256](server.md#moving-off-ed25519-and-p-256)) | refused |
 | `server.key_exchange` | `hybrid`, the default: a server whose TLS negotiates no post-quantum hybrid is refused, `aries login` included, and TLS offers only the ML-KEM hybrids and TLS 1.3. Over SSH, left out, the exchanges are offered as before, `mlkem768x25519-sha256` first, and a classical one is let through with a warning until 31 March 2027; written `hybrid`, SSH offers only `mlkem768x25519-sha256`. Or `any`, the opt-out until a release by 31 March 2027 removes it: a server whose TLS group or SSH exchange is not a post-quantum hybrid is let through, and `aries` says so on standard error with the fix, once a day for each server, by a record in the data directory (`kex-warned.json`); `aries doctor` and `prime`'s notices say it every time, `aries mcp` once a session, and `aries tui` never ([Key exchange](server.md#key-exchange)) | `hybrid` |
 | `crypto.profile` | `nist`, or `cnsa2`, which narrows TLS to CNSA 2.0's `SecP384r1MLKEM1024` or `MLKEM1024`; SSH keeps its one hybrid, `mlkem768x25519-sha256`, and `aries` says on standard error that the profile cannot apply over SSH, once a day for each server, as above | `nist` |
 | `key` | A key file inside the repository, relative to its root: the only key `aries` then offers ([below](#your-key-is-your-identity)). The file is committed and shared, so most people leave this out; set `ARIES_KEY_FILE` to name a key of your own | your default identities, then ssh-agent |
@@ -200,10 +201,13 @@ signed out of https://aries.example.com (sign-in g-7f3a2c9d1e4b5a60)
 ### The host key is pinned
 
 `aries` checks the server's host key on every connection and never trusts a
-key on first use. `aries` asks for an ML-DSA, P-384 or Ed25519 host
-key, in that order, and the server presents the first it holds: pin
-that one, and Ed25519 too while an older `aries`, which asks for
-Ed25519 alone, connects. A server [the installer](server.md#with-the-installer)
+key on first use. `aries` asks for an ML-DSA, P-384, Ed25519 or P-256
+host key, in that order, and the server presents the first it holds:
+pin that one, and Ed25519 too while an older `aries`, which asks for
+Ed25519 alone, connects. **An Ed25519 or P-256 host key is refused**,
+pinned or not, with a fix naming the server's admin's next step,
+unless `crypto.legacy_signing: allow` is set ([Moving off Ed25519 and
+P-256](server.md#moving-off-ed25519-and-p-256)). A server [the installer](server.md#with-the-installer)
 set up serves P-384 and Ed25519, and its first `.aries.yaml` pins both.
 Get the fingerprints from the server's admin, or read them yourself
 over a channel you trust:

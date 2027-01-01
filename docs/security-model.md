@@ -28,6 +28,16 @@ and the principal is the key's or the sign-in's, never a field the
 client sends. Over HTTPS ariesd checks it itself ([The HTTPS
 listener](#the-https-listener)); over SSH, sshd does, as follows.
 
+Ed25519 and P-256 keys are refused by default, on both transports,
+since NIST disallows signing with either after 2027: the keys file
+leaves them out, so sshd refuses them, and the key proof over HTTPS
+refuses them once proved. `crypto.legacy_signing: allow` takes them
+until a release by 31 March 2027 removes the setting; FIDO security
+keys are taken until 31 December 2027 either way ([Moving off Ed25519
+and P-256](server.md#moving-off-ed25519-and-p-256)). A line an operator
+writes by hand in `~aries/.ssh/authorized_keys` is sshd's to read, and
+still lets such a key in over SSH: remove it.
+
 The server's sshd decides who connects. Each key's `authorized_keys`
 line forces one command, `ariesd stdio --principal NAME`, so the
 principal comes from the key that matched. A client cannot claim to be
@@ -285,8 +295,12 @@ that run SELinux are not supported yet
 
 ## The server's host key is pinned
 
-`aries` checks the server's ED25519 host key against `host_key` in
-`.aries.yaml` on every connection, and never trusts a key on first use.
+`aries` checks the server's host key against `host_key` in
+`.aries.yaml` on every connection, and never trusts a key on first use;
+an Ed25519 or P-256 host key is refused, pinned or not, unless
+`crypto.legacy_signing: allow` is set, since NIST disallows signing
+with either after 2027 ([Moving off Ed25519 and
+P-256](server.md#moving-off-ed25519-and-p-256)).
 A mismatch is refused; its fix says to confirm the new key with the
 admin before you change the file. `aries` runs its own SSH client, so
 nothing in `~/.ssh/config` can weaken the check ([The host key is
@@ -851,7 +865,7 @@ What holds, and what bounds it:
   someone's key cannot point their principal at an account it holds.
 - **The provider's token is checked by ariesd, never by aries.** The
   server exchanges the provider's code itself, with its client secret
-  in a 0600 file, and checks the ID token: RS256, ES256 or ES384 alone (`none`,
+  in a 0600 file, and checks the ID token: RS256 or ES384 alone, and ES256 only under `crypto.legacy_signing: allow` (`none`,
   HMAC and `crit` refused), the issuer exactly, the client id among the
   audiences, `exp`, `iat` and `nbf` on the store's clock, the nonce the
   server sent, and `auth_time` within `fresh_auth`, with `prompt=login`
@@ -870,8 +884,8 @@ What holds, and what bounds it:
 - **The token** is 256 random bits and more, of which the server keeps
   only the SHA-256; it carries nothing, and ending it is a row at once.
   It is bound to a P-384 key aries makes at each sign-in (DPoP, RFC
-  9449; ES384, or a P-256 key and ES256 against a server older than
-  ES384, accepted until R2 of the post-quantum plan refuses it, as
+  9449; ES384, with a P-256 key and ES256 refused at both ends unless
+  `crypto.legacy_signing: allow` is set, as
   [Moving off ES256](server.md#moving-off-es256) says): each connection proves the key, by a proof for `/v1/connect` at
   the server's configured URL, never the request's `Host`, made within a
   minute, for this token (`ath`), and used once. A token leaked alone,
