@@ -1132,6 +1132,22 @@ the maintainer's answers to the worker's plan of the same day.
   next write, which takes them back (`internal/store/fence.go`); the
   fence still lets no two processes write, and a pod's start takes them
   at once.
+
+  A second run, with the node given back after the cut: with the
+  keepalives, one pod was ready 11 s after the node's return (it had been
+  ready since the failover). With the defaults, the node's return
+  changed nothing: the old pod was gone, but its Postgres session, and
+  with it the writer's lock, stood, since nothing at the pod's old
+  address answers, not even with a reset, and the kernel's keepalive
+  would not probe for two hours and more. The one pod left was still
+  refused by the fence 15 minutes later, eight restarts on. So with
+  Postgres's defaults a lost node leaves the server down for up to about
+  two hours and a quarter, whether or not the node returns; §2's "once
+  Postgres notices" is that long. The guide gives the operator's
+  recovery: end the session whose `application_name` is `ariesd writer
+  locks` and holds advisory locks, once no pod has its `client_addr`.
+  `measure.sh` now expects that with the defaults, ends the session so,
+  and records the time to a ready pod after it.
 - **`proxy` (D14).** `tls.mode: proxy` has ariesd serve plain HTTP on
   `tls.proxy.port` (8080) to `tls.proxy.trusted`, a required list with no
   default, and the chart renders `templates/networkpolicy.yaml` with it:
@@ -1190,8 +1206,10 @@ the maintainer's answers to the worker's plan of the same day.
   twice. The core distribution 0.162.0 has every component it uses. Its
   pull policy is `collector.image.pullPolicy` (`IfNotPresent`): the kind
   job found the sidecar taking ariesd's, which is `Never` where ariesd's
-  image is loaded into the nodes by hand, and never starting.
-  kind.sh's step 8 scrapes it from a pod the policy names and is refused
+  image is loaded into the nodes by hand, and never starting. The policy
+  admits its port by number: named, the port is the sidecar's, an init
+  container's, which kindnet's policy did not resolve, so that every
+  scrape was dropped. kind.sh's step 8 scrapes it from a pod the policy names and is refused
   from one it does not.
 - **Images in `deps.allow`.** At the maintainer's asking, a scope
   `images`: every image `deploy/` and the workflows run has a line with

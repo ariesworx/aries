@@ -313,6 +313,35 @@ served by another ariesd on this database`, and would be for over two
 hours ([As built](../design/kubernetes.md#14-slices)). That refusal is
 the writer's lock doing its job: no two pods ever write.
 
+**A node that comes back does not end it.** The old pod is gone by then,
+but its Postgres session, which holds the writer's lock, is not: nothing
+at the pod's old address answers, not even with a reset, so Postgres
+waits for its keepalive. With Postgres's defaults, losing a node leaves
+the server down for up to about two hours and a quarter, whether the
+node returns or not. Until then, end the stale session yourself, once
+you have made sure no pod has its address:
+
+```sql
+-- The session that holds ariesd's writers' locks, and where it connects from.
+SELECT a.pid, a.client_addr, a.backend_start
+  FROM pg_stat_activity a
+ WHERE a.application_name = 'ariesd writer locks'
+   AND EXISTS (SELECT 1 FROM pg_locks l WHERE l.pid = a.pid AND l.locktype = 'advisory' AND l.granted);
+```
+
+```sh
+# No pod may have that address: if one does, it is a live ariesd, and its
+# session must not be ended.
+kubectl get pods -A -o wide | grep -w CLIENT_ADDR
+```
+
+```sql
+SELECT pg_terminate_backend(PID);   -- the pid above, when no pod has its address
+```
+
+ariesd's own role may end its own sessions. The new pod starts at its
+next try, within `CrashLoopBackOff`'s delay of at most five minutes.
+
 ## Before you install
 
 Make three Secrets in the release's namespace, and the first principals'

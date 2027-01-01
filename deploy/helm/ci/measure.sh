@@ -222,6 +222,10 @@ uncut() {
 run() {
 	name=$1
 	cap=$2
+	# stale: the run expects the old pod's backend to outlive it, and
+	# terminates it, as the guide says, after wait_after seconds.
+	stale=${3:-}
+	wait_after=${4:-900}
 	node=$(place) || exit 1
 	[ -n "$node" ] || die "$name: no worker to cut" "read kubectl get pods -o wide"
 	oldip=$(kubectl -n "$ns" get pod -l "$sel" -o jsonpath='{.items[0].status.podIP}')
@@ -270,23 +274,53 @@ run() {
 	cut=
 	t1=$(now)
 	kubectl wait --for=condition=Ready "node/$node" --timeout=300s >/dev/null
-	# The old pod, evicted while its node was away, is killed once the node
-	# is back, which ends its connections; the new one starts at its next
-	# try, within CrashLoopBackOff's delay (at most five minutes). Wait for
-	# one pod of ariesd, ready: kubectl wait would also wait on the old
-	# one, which is never ready again and then gone.
+	# With the keepalives, the old pod's connections ended long ago, and a
+	# pod is ready at once. With the defaults, its backend outlives it.
+	if one_ready "$wait_after"; then
+		out "${name}_one_pod_ready_after_reconnect_s" "$(($(now) - t1))"
+		return
+	fi
+	if [ "$stale" != stale ]; then
+		dump_pods
+		die "$name: no one pod of ariesd ready within $wait_after s of the node's return" "read the pods above: an old pod still running on the rejoined node would still hold the writer's lock"
+	fi
+	# Expected with Postgres's defaults: the old pod is gone, but its
+	# backend, which holds the writer's lock, stands until the kernel's
+	# keepalive finds its peer dead, two hours and more, since nothing of
+	# the pod's address answers, not even with a reset. The new pod is
+	# refused by the fence meanwhile. The recovery the guide gives:
+	# terminate that backend, once no pod has its address.
+	out "${name}_one_pod_ready_after_reconnect_s" "over $wait_after (a stale backend holds the writer's lock)"
+	out "${name}_stale_backends" "$(psql "select count(*) from pg_stat_activity where client_addr = '$oldip'")"
+	if kubectl get pods -A -o jsonpath='{range .items[*]}{.status.podIP}{"\n"}{end}' | grep -qx -- "$oldip"; then
+		dump_pods
+		die "$name: a pod still has the old pod's address $oldip" "terminate no backend of a live pod: read the pods above"
+	fi
+	psql "select pg_terminate_backend(pid) from pg_stat_activity where client_addr = '$oldip' and application_name = 'ariesd writer locks'" >/dev/null
+	t2=$(now)
+	if ! one_ready 600; then
+		dump_pods
+		die "$name: no one pod of ariesd ready within 600 s of terminating the stale backend" "read the pods above"
+	fi
+	out "${name}_one_pod_ready_after_terminate_s" "$(($(now) - t2))"
+}
+
+# one_ready SECONDS waits up to SECONDS for one pod of ariesd, ready:
+# kubectl wait would also wait on an old one, never ready again, then gone.
+one_ready() {
 	i=0
 	until [ "$(ariesd_ready | grep -c .)" = 1 ] && ariesd_ready | grep -q ' True$'; do
-		i=$((i + 1))
-		if [ "$i" -ge 180 ]; then
-			kubectl -n "$ns" get pods -o wide >&2 || true
-			kubectl -n "$ns" get pods -l "$sel" -o jsonpath='{range .items[*]}{.metadata.name} {.spec.nodeName} {.metadata.deletionTimestamp} {.status.phase} {.status.containerStatuses[?(@.name=="ariesd")].state}{"\n"}{end}' >&2 || true
-			ariesd_log
-			die "$name: no one pod of ariesd ready within 15 minutes of the node's return" "read the pods above: an old pod still running on the rejoined node would still hold the writer's lock"
-		fi
+		i=$((i + 5))
+		[ "$i" -lt "$1" ] || return 1
 		sleep 5
 	done
-	out "${name}_one_pod_ready_after_reconnect_s" "$(($(now) - t1))"
+}
+
+# dump_pods prints the pods and ariesd's log, on a failure.
+dump_pods() {
+	kubectl -n "$ns" get pods -o wide >&2 || true
+	kubectl -n "$ns" get pods -l "$sel" -o jsonpath='{range .items[*]}{.metadata.name} {.spec.nodeName} {.metadata.deletionTimestamp} {.status.phase} {.status.containerStatuses[?(@.name=="ariesd")].state}{"\n"}{end}' >&2 || true
+	ariesd_log
 }
 
 run keepalive "$cap_keepalive"
@@ -312,5 +346,5 @@ until [ "$(psql "select count(*) from pg_locks where locktype = 'advisory' and g
 	fi
 	sleep 5
 done
-run default "$cap_default"
+run default "$cap_default" stale 300
 say "done"
