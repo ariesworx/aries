@@ -98,7 +98,8 @@ context)
 			"job/$release-control-init" "job/$release-upgrade-dump" "configmap/$release-hooks" \
 			deployment/postgres-fixture service/postgres configmap/postgres-fixture-init \
 			secret/aries-dsn secret/aries-tls secret/aries-stand-in secret/aries-postgres-ca \
-			secret/postgres-fixture secret/postgres-fixture-tls configmap/aries-authorized-keys pvc/aries-dumps
+			secret/postgres-fixture secret/postgres-fixture-tls configmap/aries-authorized-keys pvc/aries-dumps \
+			pvc/postgres-fixture-data
 		say "deleted what up.sh made in namespace $ns in context $context, and left the namespace"
 	fi
 	;;

@@ -1,9 +1,10 @@
 # A TEST FIXTURE, never a recommended setup: the throwaway Postgres that
 # up.sh starts for an evaluation (docs/deploy/kubernetes.md, Evaluate it
-# on kind; docs/design/kubernetes.md §11, D8). One pod on an emptyDir, so
-# its data is lost with the pod and with the cluster. For a server, use a
-# Postgres of your own or a managed service (docs/server.md, Managed
-# services), never this.
+# on kind; docs/design/kubernetes.md §11, D8). One pod, its data on a
+# small claim of the cluster's default storage class, so that it outlives
+# the pod's restart and is lost with the cluster (or down.sh). For a
+# server, use a Postgres of your own or a managed service (docs/server.md,
+# Managed services), never this.
 #
 # It serves TLS with a P-384 certificate from up.sh's test CA, and ariesd
 # reaches it with sslmode=verify-full, as PQ-12 requires of a DSN over
@@ -31,6 +32,16 @@ data:
     EOF
     # TLS alone over TCP: a connection without it is refused.
     printf '%s\n' 'local all all trust' 'hostssl all all all scram-sha-256' >"$PGDATA/pg_hba.conf"
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: postgres-fixture-data
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi
 ---
 apiVersion: v1
 kind: Service
@@ -110,7 +121,8 @@ spec:
               readOnly: true
       volumes:
         - name: data
-          emptyDir: {}
+          persistentVolumeClaim:
+            claimName: postgres-fixture-data
         - name: init
           configMap:
             name: postgres-fixture-init

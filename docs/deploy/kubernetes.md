@@ -29,7 +29,8 @@ image, which it loads into the node until a release publishes the
 image for anyone to pull. It ends by printing the server, the project,
 your key, what it made and where, and how to use, upgrade and remove
 it. **This is for evaluation, never production.** Its Postgres is a
-test fixture, one pod on an `emptyDir`, and loses its data with the pod.
+test fixture, one pod whose data, on a 1 GiB claim, is lost with the
+cluster or with `down.sh`.
 
 What it does, in order:
 
@@ -52,8 +53,9 @@ What it does, in order:
 5. **The Postgres fixture** ([`postgres.yaml`](../../deploy/helm/aries/examples/kind/postgres.yaml)),
    with the role and database of
    [step 2](../server.md#2-create-the-role-and-the-database), serving
-   TLS 1.3 alone over TCP, and a 1 GiB claim, `aries-dumps`, for the
-   dumps taken before an upgrade.
+   TLS 1.3 alone over TCP, with its data on a 1 GiB claim,
+   `postgres-fixture-data`, so that it outlives the pod; and another,
+   `aries-dumps`, for the dumps taken before an upgrade.
 6. **The chart**, with [`values.yaml`](../../deploy/helm/aries/examples/kind/values.yaml)
    beside the script and `DIR/install.yaml`, which it writes: the image,
    the project's UUID, the admin and the port. `control init` runs as

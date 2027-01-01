@@ -162,7 +162,7 @@ if [ -n "$context" ]; then
 	if kubectl get namespace "$ns" >/dev/null 2>&1; then
 		taken=$(kubectl -n "$ns" get secret/aries-dsn secret/aries-tls secret/aries-stand-in secret/aries-postgres-ca \
 			secret/postgres-fixture secret/postgres-fixture-tls configmap/aries-authorized-keys configmap/postgres-fixture-init \
-			pvc/aries-dumps deployment/postgres-fixture service/postgres -o name --ignore-not-found 2>/dev/null) ||
+			pvc/aries-dumps pvc/postgres-fixture-data deployment/postgres-fixture service/postgres -o name --ignore-not-found 2>/dev/null) ||
 			die "cannot read namespace $ns in context $context" "check that your kubectl context may read it"
 		[ -z "$taken" ] || die "namespace $ns in context $context already holds what up.sh makes: $(printf '%s' "$taken" | tr '\n' ' ')" "remove them, or evaluate in a cluster of its own, without --context"
 		confirm "context $context already has a namespace $ns: add Aries's evaluation to it (down.sh then removes only what up.sh made)?"
@@ -421,8 +421,9 @@ Aries is up on Kubernetes, for evaluation, not production.
 What up.sh made:
   in $where:
     the namespace $ns, the release $release (ariesd, and its control init Job),
-    the throwaway Postgres postgres-fixture (a test fixture: its data
-    is lost with its pod), the claim aries-dumps for the dumps taken
+    the throwaway Postgres postgres-fixture (a test fixture: its data,
+    on the claim postgres-fixture-data, is lost with the cluster or
+    down.sh), the claim aries-dumps for the dumps taken
     before an upgrade, the Secrets aries-dsn, aries-tls, aries-stand-in,
     aries-postgres-ca, postgres-fixture and postgres-fixture-tls, and the
     ConfigMap aries-authorized-keys

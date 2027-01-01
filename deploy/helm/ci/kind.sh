@@ -54,11 +54,26 @@ upgrade() {
 	# shellcheck disable=SC2086 # $values is two -f flags with paths this script made
 	helm upgrade "$release" "$chart" -n "$ns" $values --timeout 5m "$@"
 }
-# The dump Job's log, each container on its own: when the plan fails,
-# the dump's container never starts.
+# The dump Job's log, each container on its own, and only a container
+# that started: when the plan fails, the dump's container never starts,
+# and kubectl's "waiting to start" is no line of the Job's.
 dumplog() {
 	for c in plan dump; do
-		kubectl -n "$ns" logs "job/$release-upgrade-dump" -c "$c" 2>&1 | sed "s/^/[$c] /" || true
+		if out=$(kubectl -n "$ns" logs "job/$release-upgrade-dump" -c "$c" 2>/dev/null); then
+			printf '%s\n' "$out" | sed "s/^/[$c] /"
+		fi
+	done
+}
+# signedin says whether aries, as up.sh set it up, reaches the server and
+# signs in, within a minute: so whether the principal is still in the
+# control store.
+aries=$(command -v aries 2>/dev/null || printf '%s' "$dir/bin/aries")
+signedin() {
+	i=0
+	until "$aries" -C "$dir" ready >/dev/null 2>"$work/aries.err"; do
+		i=$((i + 1))
+		[ "$i" -lt 30 ] || return 1
+		sleep 2
 	done
 }
 
@@ -72,6 +87,9 @@ ariesd status --config /etc/aries/ariesd.yaml
 log=$(kubectl -n "$ns" logs "job/$release-control-init" -c control-init)
 printf '%s\n' "$log" | grep -q '^project eval (.*) adopted from schema' || die "control init's log says no project adopted: $log" "read the Job's log"
 printf '%s\n' "$log" | grep -q '^principals: 1 added' || die "control init did not add the admin: $log" "read up.sh's authorized_keys"
+# The project, by its id, which the reinstall must find again.
+project=$(sed -n 's/^  id: //p' "$dir/install.yaml")
+printf '%s\n' "$log" | grep -q "^project eval ($project) adopted" || die "control init adopted no project $project: $log" "read $dir/install.yaml and the Job's log"
 n=$(kubectl -n "$ns" get pods -l "app.kubernetes.io/component=control-init,app.kubernetes.io/instance=$release" -o name | wc -l)
 [ "$n" -eq 1 ] || die "control init ran in $n pods, not once" "read kubectl -n $ns describe job/$release-control-init"
 
@@ -181,6 +199,10 @@ dumplog | tail -n 4
 kubectl -n "$ns" scale deployment/postgres-fixture --replicas=1
 kubectl -n "$ns" rollout status deployment/postgres-fixture --timeout=300s
 kubectl -n "$ns" wait --for=condition=Ready pod -l "app.kubernetes.io/name=aries,app.kubernetes.io/instance=$release" --timeout=300s
+# Postgres's pod was replaced: its data, on its claim, must be what it
+# was, or the reinstall below would meet an empty database and pass for
+# the wrong reason.
+signedin || die "aries cannot sign in after Postgres's pod was replaced: $(tail -n 2 "$work/aries.err")" "the fixture's data must be on its claim, postgres-fixture-data, not in the pod"
 
 # 6. A reinstall on the same database: control init runs again and adds
 # nothing, and the server comes back with the same project.
@@ -188,13 +210,9 @@ helm uninstall "$release" -n "$ns" --wait
 # shellcheck disable=SC2086 # as in upgrade
 helm install "$release" "$chart" -n "$ns" $values --wait --timeout 10m
 log=$(kubectl -n "$ns" logs "job/$release-control-init" -c control-init)
+printf '%s\n' "$log" | grep -q "^project eval ($project) adopted" ||
+	die "the rerun of control init did not find the project $project: $log" "the database must be the one the first install adopted"
 printf '%s\n' "$log" | grep -q '^principals: 0 added, [1-9][0-9]* already there; keys: 0 added, [1-9][0-9]* already there; members: 0 added, ' ||
 	die "the rerun of control init changed something: $log" "control init must leave what is there as it is"
-aries=$(command -v aries 2>/dev/null || printf '%s' "$dir/bin/aries")
-i=0
-until "$aries" -C "$dir" ready >/dev/null 2>"$work/aries.err"; do
-	i=$((i + 1))
-	[ "$i" -lt 30 ] || die "aries cannot reach the reinstalled server: $(tail -n 2 "$work/aries.err")" "run aries -C $dir doctor"
-	sleep 2
-done
+signedin || die "aries cannot reach the reinstalled server: $(tail -n 2 "$work/aries.err")" "run aries -C $dir doctor"
 say "$release on kind: probes, control init once and its rerun, a renewal with no restart, a dump before an upgrade and a refused one all checked"

@@ -1047,7 +1047,10 @@ day:
   CA's certificate, the evaluator's key when it made one, `.aries.yaml`,
   `install.yaml` and its state. The Service is a `NodePort` (a new
   `service.type`, with `service.nodePort`) that kind maps to
-  `127.0.0.1:8443`. The Postgres fixture serves TLS 1.3 alone over TCP
+  `127.0.0.1:8443`. The Postgres fixture keeps its data on a claim of
+  the default storage class, not §11's `emptyDir`, so that it outlives
+  its pod: the kind job found an `emptyDir` lost with the pod when the
+  refusal check scaled it to nothing. It serves TLS 1.3 alone over TCP
   (`hostssl` in its `pg_hba.conf`), with the role and database of
   server.md's step 2, held to it by a test. `up.sh` ends with `aries
   ready`, from `aries` on `PATH` or one it builds from the checkout, both
