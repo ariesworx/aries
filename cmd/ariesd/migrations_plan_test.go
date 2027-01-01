@@ -138,7 +138,7 @@ func TestPlanOut(t *testing.T) {
 			t.Parallel()
 			path := filepath.Join(t.TempDir(), "plan.json")
 			// A file there already is replaced, whatever its mode.
-			if err := os.WriteFile(path, []byte("stale"), 0o644); err != nil {
+			if err := os.WriteFile(path, []byte("stale"), 0o644); err != nil { //nolint:gosec // a file others may read, which --out must replace with one they may not
 				t.Fatal(err)
 			}
 			var out, errOut bytes.Buffer
@@ -154,7 +154,7 @@ func TestPlanOut(t *testing.T) {
 			if fi.Mode().Perm() != 0o600 {
 				t.Errorf("mode %v, want 0600", fi.Mode().Perm())
 			}
-			b, err := os.ReadFile(path)
+			b, err := os.ReadFile(path) //nolint:gosec // a file of the test's own temporary directory
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -319,7 +319,8 @@ func TestMigrationsPlanOneProject(t *testing.T) {
 	out.Reset()
 	err = migrationsCmd(t.Context(), env(&out, &errOut), []string{"--plan", "--config", cfg, "--out", path})
 	checkPlanExit(t, err, 0)
-	if b, rerr := os.ReadFile(path); rerr != nil || !strings.Contains(string(b), `"plan":"migrate"`) || !strings.Contains(out.String(), "take a dump first") {
+	b, rerr := os.ReadFile(path) //nolint:gosec // a file of the test's own temporary directory
+	if rerr != nil || !strings.Contains(string(b), `"plan":"migrate"`) || !strings.Contains(out.String(), "take a dump first") {
 		t.Errorf("--out: %q, %v; stdout %q", b, rerr, out.String())
 	}
 }

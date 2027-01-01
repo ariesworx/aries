@@ -71,7 +71,7 @@ func newDumpRun(t *testing.T, plan string) dumpRun {
 // whether it succeeded and the stand-ins' log.
 func (r dumpRun) run(t *testing.T, env map[string]string) (out string, ok bool, log []string) {
 	t.Helper()
-	vars := map[string]string{
+	vars := map[string]string{ //nolint:gosec // a stand-in password the test looks for in the output, not a credential
 		"PATH":                   r.bin + string(os.PathListSeparator) + os.Getenv("PATH"),
 		"FAKE_LOG":               r.log,
 		"ARIESD_DSN":             "postgres://aries:p%40ss%20w%3Ard@postgres.aries.svc:5432/aries?sslmode=verify-full&sslrootcert=/etc/aries/pg/ca.crt",
@@ -113,7 +113,9 @@ func (r dumpRun) dumps(t *testing.T) []string {
 	return names
 }
 
-func hasFix(out string) bool { return strings.Contains(out, "\ndump: fix: ") || strings.HasPrefix(out, "dump: fix: ") }
+func hasFix(out string) bool {
+	return strings.Contains(out, "\ndump: fix: ") || strings.HasPrefix(out, "dump: fix: ")
+}
 
 // TestDumpNoMigration: a plan of none takes no dump, unless always is
 // set.
