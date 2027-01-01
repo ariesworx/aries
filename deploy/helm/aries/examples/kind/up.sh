@@ -138,11 +138,17 @@ else
 	dir_made=1
 fi
 chmod 0700 "$dir"
+dir=$(CDPATH='' cd -- "$dir" && pwd)
 work=$(mktemp -d)
 pf=
 cleanup() {
 	[ -z "$pf" ] || kill "$pf" 2>/dev/null || true
 	rm -rf "$work"
+	# A DIR up.sh made and left empty, by a refusal before it wrote its
+	# state, goes, so that the next run makes it again as its own.
+	if [ "$dir_made" = 1 ] && [ ! -e "$dir/state" ]; then
+		rmdir "$dir" 2>/dev/null || true
+	fi
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM
@@ -166,12 +172,10 @@ if [ -n "$context" ]; then
 			die "cannot read namespace $ns in context $context" "check that your kubectl context may read it"
 		[ -z "$taken" ] || die "namespace $ns in context $context already holds what up.sh makes: $(printf '%s' "$taken" | tr '\n' ' ')" "remove them, or evaluate in a cluster of its own, without --context"
 		confirm "context $context already has a namespace $ns: add Aries's evaluation to it (down.sh then removes only what up.sh made)?"
-		ns_made=0
 	else
 		confirm "install Aries for evaluation into the cluster of context $context, namespace $ns?"
-		ns_made=1
 	fi
-	printf 'kind=context\ncontext=%s\nnamespace_made=%s\n' "$context" "$ns_made" >"$dir/state"
+	printf 'kind=context\ncontext=%s\n' "$context" >"$dir/state"
 else
 	clusters=$(kind get clusters) || die "kind get clusters failed" "read kind's error above: Docker must be running and reachable"
 	if printf '%s\n' "$clusters" | grep -qx -- "$cluster"; then
@@ -189,7 +193,7 @@ nodes:
         protocol: TCP
 EOF
 	say "making the kind cluster $cluster"
-	printf 'kind=kind\ncluster=%s\nnamespace_made=1\n' "$cluster" >"$dir/state"
+	printf 'kind=kind\ncluster=%s\n' "$cluster" >"$dir/state"
 	# The cluster's admin credential stays in the temporary directory: kind
 	# get kubeconfig gives it again when you want it.
 	kind create cluster --name "$cluster" --image "$kind_node" --config "$work/kind.yaml" --kubeconfig "$work/kubeconfig" --wait 180s
@@ -209,7 +213,15 @@ else
 	uprep="kind export kubeconfig --name $cluster   # once: adds the context $uctx to your kubeconfig"
 fi
 ukubectl="kubectl --context $uctx -n $ns"
-kubectl get namespace "$ns" >/dev/null 2>&1 || kubectl create namespace "$ns"
+# The namespace is up.sh's only if up.sh is what made it: down.sh deletes
+# it whole then, and otherwise only what up.sh made in it.
+if kubectl get namespace "$ns" >/dev/null 2>&1; then
+	ns_made=0
+else
+	kubectl create namespace "$ns"
+	ns_made=1
+fi
+printf 'namespace_made=%s\n' "$ns_made" >>"$dir/state"
 
 # secret TYPE NAME KEY=FILE... applies a Secret from files, on stdin.
 secret() {
@@ -281,6 +293,11 @@ if [ -z "$key" ]; then
 	printf 'key=%s.key\n' "$principal" >>"$dir/state"
 fi
 [ -r "$key" ] || die "cannot read the key $key" "give --key a private key file you can read"
+# Absolute, so that what is printed below works from DIR too.
+case $key in
+/*) ;;
+*) key=$(CDPATH='' cd -- "$(dirname -- "$key")" && pwd)/${key##*/} ;;
+esac
 pub=$(ssh-keygen -y -f "$key") || die "cannot read the public half of $key" "give --key an unencrypted P-384 private key (ssh-keygen -t ecdsa -b 384)"
 case $pub in
 ecdsa-sha2-nistp384\ *) ;;
@@ -357,7 +374,7 @@ chmod 0644 "$dir/install.yaml"
 # 7. The chart, with control init as its pre-install hook (D13).
 say "installing the chart: control init runs first, then ariesd"
 helm install "$release" "$chart" -n "$ns" -f "$here/values.yaml" -f "$dir/install.yaml" --wait --timeout 10m ||
-	die "helm install did not finish" "read the control init Job's log ($ukubectl logs job/$release-control-init --all-containers) and ariesd's ($ukubectl logs deployment/$release -c ariesd)${uprep:+, after $uprep}; then $here/down.sh --dir $dir"
+	die "helm install did not finish" "read the control init Job's log ($ukubectl logs job/$release-control-init --all-containers) and ariesd's ($ukubectl logs deployment/$release -c ariesd)${uprep:+, after $uprep}; then '$here/down.sh' --dir '$dir'"
 kubectl -n "$ns" logs "job/$release-control-init" -c control-init | sed 's/^/control init: /'
 
 # aries, signed in: .aries.yaml names the server, its CA and your key,
@@ -369,7 +386,7 @@ if [ "$key" = "$dir/$principal.key" ]; then
 	keyenv=
 else
 	keyline=
-	keyenv="ARIES_KEY_FILE=$key "
+	keyenv="ARIES_KEY_FILE='$key' "
 	ARIES_KEY_FILE=$key
 	export ARIES_KEY_FILE
 fi
@@ -410,7 +427,7 @@ else
 fi
 # The upgrade waits as long as the dump may take (upgradeDump's deadline,
 # an hour) and a little more: helm gives its hooks --timeout, 5m by default.
-upgrade="helm upgrade $release $chart --kube-context $uctx -n $ns -f $here/values.yaml -f $dir/install.yaml --wait --timeout 65m"
+upgrade="helm upgrade $release '$chart' --kube-context $uctx -n $ns -f '$here/values.yaml' -f '$dir/install.yaml' --wait --timeout 65m"
 cat <<EOF
 
 Aries is up on Kubernetes, for evaluation, not production.
@@ -431,11 +448,11 @@ What up.sh made:
     ca.crt (the test CA; its key is gone), .aries.yaml, install.yaml, state$( [ "$key" != "$dir/$principal.key" ] || printf ', your key %s.key' "$principal")
 
 Use it:
-  cd $dir
-  $keyenv$aries ready
-  $keyenv$aries create "Try aries" -t task
+  cd '$dir'
+  $keyenv'$aries' ready
+  $keyenv'$aries' create "Try aries" -t task
   # For a project of yours, copy .aries.yaml and ca.crt to its top, then:
-  $aries setup claude-code --write
+  '$aries' setup claude-code --write
 
 kubectl and helm, each naming the cluster's context:
 ${uprep:+  $uprep
@@ -445,5 +462,5 @@ Upgrade it (a dump to aries-dumps first, if the new ariesd migrates):
   $upgrade
 
 Remove it:
-  $here/down.sh --dir $dir
+  '$here/down.sh' --dir '$dir'
 EOF

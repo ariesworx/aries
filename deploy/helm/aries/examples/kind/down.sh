@@ -58,6 +58,18 @@ release=$(get release)
 ns_made=$(get namespace_made)
 dir_made=$(get dir_made)
 key=$(get key)
+# The key's name only, as up.sh writes it, so that no state's line can
+# name a file outside DIR.
+case $key in
+'') ;;
+*[!a-z0-9_.-]* | [!a-z]* | *..* | */*) die "$state names the key ${key}, which is not a name up.sh writes" "remove $dir's files yourself" ;;
+*.key) ;;
+*) die "$state names the key ${key}, which is not a name up.sh writes" "remove $dir's files yourself" ;;
+esac
+# A state an earlier up.sh wrote records neither whether it made DIR nor
+# its key: nothing of either is removed then, and down.sh says so below.
+old_state=
+[ -n "$dir_made" ] || old_state=1
 
 case $kind in
 kind)
@@ -119,8 +131,10 @@ if [ -n "$key" ]; then
 	fi
 fi
 rm -f "$state"
-if [ "$dir_made" = 1 ] && rmdir "$dir" 2>/dev/null; then
+if [ -n "$old_state" ]; then
+	say "removed up.sh's files from $dir; its state, from an earlier up.sh, did not say whether up.sh made $dir or a key there, so both are left: remove them yourself if they are up.sh's"
+elif [ "$dir_made" = 1 ] && rmdir "$dir" 2>/dev/null; then
 	say "removed $dir"
 else
-	say "removed up.sh's files from $dir"
+	say "removed up.sh's files from $dir, and left it"
 fi

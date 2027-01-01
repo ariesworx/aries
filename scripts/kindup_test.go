@@ -133,6 +133,110 @@ func TestKindUpRefuses(t *testing.T) {
 	}
 }
 
+// TestKindUpAccepts: a new DIR, an empty one and one holding only the key
+// a down.sh --keep left each go through, against stand-ins, and state
+// says whether up.sh made DIR: a new one and the kept key's are its own,
+// an empty one is the person's. The kept key is used, not made again.
+func TestKindUpAccepts(t *testing.T) {
+	t.Parallel()
+	if _, err := exec.LookPath("ssh-keygen"); err != nil {
+		t.Skip("no ssh-keygen")
+	}
+	if out, err := exec.Command("openssl", "version").Output(); err != nil || !strings.HasPrefix(string(out), "OpenSSL 3.") {
+		t.Skip("no OpenSSL 3")
+	}
+	image := "ghcr.io/example/ariesd@sha256:" + strings.Repeat("0", 64)
+	for _, tt := range []struct {
+		name, made string
+		before     func(t *testing.T, dir string)
+	}{
+		{"a new DIR", "1", func(*testing.T, string) {}},
+		{"an empty DIR", "0", func(t *testing.T, dir string) {
+			if err := os.Mkdir(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"a DIR holding only the kept key", "1", func(t *testing.T, dir string) {
+			if err := os.Mkdir(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if out, err := exec.Command("ssh-keygen", "-q", "-t", "ecdsa", "-b", "384", "-N", "", "-C", "admin", "-f", filepath.Join(dir, "admin.key")).CombinedOutput(); err != nil { //nolint:gosec // fixed arguments and the test's own directory
+				t.Fatalf("ssh-keygen: %v: %s", err, out)
+			}
+		}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			r := newClusterRun(t)
+			dir := filepath.Join(r.home, "eval")
+			tt.before(t, dir)
+			pub, _ := os.ReadFile(filepath.Join(dir, "admin.key.pub")) //nolint:gosec // the test's own directory
+			out, ok, _ := r.run(t, "../"+kindUp, nil, "--yes", "--image", image, "--dir", dir)
+			if !ok {
+				t.Fatalf("up.sh failed:\n%s", out)
+			}
+			state, err := os.ReadFile(filepath.Join(dir, "state")) //nolint:gosec // the test's own directory
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(state), "\ndir_made="+tt.made+"\n") || !strings.Contains(string(state), "\nkey=admin.key\n") {
+				t.Errorf("state:\n%s\nwant dir_made=%s and key=admin.key", state, tt.made)
+			}
+			if after, _ := os.ReadFile(filepath.Join(dir, "admin.key.pub")); pub != nil && string(after) != string(pub) { //nolint:gosec // the test's own directory
+				t.Errorf("up.sh made the kept key again")
+			}
+			if _, err := os.Stat(filepath.Join(dir, ".aries.yaml")); err != nil {
+				t.Errorf("no .aries.yaml: %v", err)
+			}
+		})
+	}
+}
+
+// TestKindDownRefusesOddKey: a state whose key= is not a name up.sh
+// writes stops down.sh before it removes anything.
+func TestKindDownRefusesOddKey(t *testing.T) {
+	t.Parallel()
+	for _, key := range []string{"../x.key", "sub/admin.key", ".key", "Admin.key", "admin"} {
+		r := newClusterRun(t)
+		dir := filepath.Join(r.home, "eval")
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		state := "kind=kind\ncluster=aries-eval\nnamespace=aries\nrelease=aries\nnamespace_made=1\ndir_made=1\nkey=" + key + "\n"
+		if err := os.WriteFile(filepath.Join(dir, "state"), []byte(state), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		out, ok, log := r.run(t, kindDown, map[string]string{"FAKE_CLUSTERS": "aries-eval"}, "--yes", "--dir", dir)
+		if ok || !strings.Contains(out, "not a name up.sh writes") || len(log) > 0 && log[0] != "" {
+			t.Errorf("key=%s: ok %v, log %q, output:\n%s", key, ok, log, out)
+		}
+	}
+}
+
+// TestKindDownOldState: a state from an earlier up.sh, with no dir_made
+// or key lines, leaves DIR and its key, and says so.
+func TestKindDownOldState(t *testing.T) {
+	t.Parallel()
+	r := newClusterRun(t)
+	dir := filepath.Join(r.home, "eval")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for f, body := range map[string]string{"state": "kind=kind\ncluster=aries-eval\nnamespace=aries\nrelease=aries\n", "admin.key": "x", "ca.crt": "x"} {
+		if err := os.WriteFile(filepath.Join(dir, f), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out, ok, _ := r.run(t, kindDown, map[string]string{"FAKE_CLUSTERS": "aries-eval"}, "--yes", "--dir", dir)
+	if !ok || !strings.Contains(out, "from an earlier up.sh") {
+		t.Errorf("ok %v, output:\n%s", ok, out)
+	}
+	entries, _ := os.ReadDir(dir)
+	if len(entries) != 1 || entries[0].Name() != "admin.key" {
+		t.Errorf("DIR holds %v, want the key alone", entries)
+	}
+}
+
 // TestKindDown: down.sh removes what DIR/state names and nothing else:
 // the namespace only when up.sh made it, otherwise each object up.sh
 // made; up.sh's files in DIR by name, DIR when up.sh made it, and the
