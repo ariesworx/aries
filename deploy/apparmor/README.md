@@ -202,9 +202,13 @@ rule: p5-machine on 2 January 2027 found three
 `operation="open" profile="ariesd-admin" name="/var/lib/aries/telemetry/principals.key" … requested_mask="r"`
 denials on each runner, two from `control init` and one from
 `upgrade --check`. Refused, the read is quiet: those events record the
-machine as `unknown`, and such a migration refuses. A read-only command
-(`upgrade --check`, `export-bd`) no longer opens the key, since the
-commands read it only when they first hash a machine.
+machine as `unknown`, and such a migration refuses. The commands now
+read the key only when they first hash a machine, so only a command
+that migrates or writes events opens it: a read-only one, such as
+`upgrade --check`, does not. With the rule, p5-machine passed on
+2 January 2027 on Ubuntu 24.04, amd64 and arm64: the installer's
+`control init` and then `upgrade --check` under `ariesd-admin`, with no
+denial of an ariesd profile.
 
 ## On Ubuntu 26.04
 

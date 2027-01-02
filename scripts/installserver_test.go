@@ -1229,7 +1229,7 @@ func TestAriesdAdminReadsTheStandInKey(t *testing.T) {
 		t.Errorf("abstractions/ariesd-admin has no %q; without it control init records its machine as unknown", strings.TrimSpace(rule))
 	}
 	for line := range strings.SplitSeq(src, "\n") {
-		if f := strings.Fields(line); strings.Contains(line, "@{ariesd_principals_key}") && !strings.HasPrefix(line, "#") && strings.ContainsAny(f[len(f)-1], "wac") {
+		if f := strings.Fields(line); strings.Contains(line, "@{ariesd_principals_key}") && !strings.HasPrefix(strings.TrimSpace(line), "#") && strings.ContainsAny(f[len(f)-1], "wac") {
 			t.Errorf("abstractions/ariesd-admin lets the operator's commands write the stand-in key: %q; the daemon alone makes it", line)
 		}
 	}

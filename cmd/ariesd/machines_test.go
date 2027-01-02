@@ -102,9 +102,16 @@ func TestAdminMachinesReadsTheKeyWhenHashing(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := handle.New(key, handle.Machine, "alices-macbook").String()
-	for range 2 {
-		if got, err := machines("alices-macbook"); got != want || err != nil {
-			t.Errorf("= %q, %v; want %q: the key was read before the first machine was hashed", got, err, want)
-		}
+	if got, err := machines("alices-macbook"); got != want || err != nil {
+		t.Errorf("machines(%q) = %q, %v; want %q: the key was read before the first machine was hashed", "alices-macbook", got, err, want)
+	}
+
+	// The key read at the first hash is kept: a recorder reads it once.
+	other := make([]byte, handle.KeyBytes)
+	if err := os.WriteFile(path, []byte(hex.EncodeToString(other)+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := machines("alices-macbook"); got != want || err != nil {
+		t.Errorf("machines(%q) after the key changed = %q, %v; want %q: the key was read again", "alices-macbook", got, err, want)
 	}
 }
