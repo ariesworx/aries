@@ -80,7 +80,8 @@ with a way to check it.
 
    `min_version: "1.2"`, which v0.12.0's reference config shows, stops
    the start under the default `key_exchange: hybrid`, which needs TLS
-   1.3: remove it, set `"1.3"`, or set `key_exchange: any` (step 2).
+   1.3 (not in mode `proxy`): remove it, set `"1.3"`, or set
+   `key_exchange: any` ([Decide](#2-decide)).
 6. **Login providers' token algorithms.** v0.12.0 logs nothing for it:
    read each `login: providers:` entry's discovery document, its
    `id_token_signing_alg_values_supported` and its keys, where a key
@@ -118,7 +119,7 @@ For each thing the inventory found, either:
   keeps Ed25519 and P-256 keys, ES256 and ACME; `key_exchange: any`
   (under `https: tls:`, and `login:` and `events:` as needed) keeps a
   classical key exchange and TLS 1.2. Each warns at start and in `aries
-  admin status`. **Both are removed in a release by 31 March 2027**,
+  admin status` (v0.13.0's) or `ariesd status`. **Both are removed in a release by 31 March 2027**,
   so move off what they keep before then.
 
 The opt-outs can be set only after the new binary is installed: v0.12.0
@@ -157,7 +158,8 @@ stops v0.12.0 at its next start or upgrade. Step 3 gives the order.
      3. `sudo systemctl restart ariesd`.
 
    Check on the server, where the clients are still v0.12.0's and would
-   not show the new lines: `ariesd status` names
+   not show the new lines (only ariesd's user reaches its socket):
+   `sudo -u aries -H ariesd status` names
    v0.13.0, its `transports:` line ends with the listener's
    `key_exchange` and its classical handshakes, and with the opt-out a
    line says `crypto.legacy_signing` is on.
@@ -180,7 +182,8 @@ stops v0.12.0 at its next start or upgrade. Step 3 gives the order.
    `--admin`, `--admin-key` and the rest, and this installer refuses
    an Ed25519 or P-256 `--admin-key` and `--tls acme` without
    `--legacy-signing`.) Reload the profiles: `sudo
-   apparmor_parser -r /etc/apparmor.d/ariesd`, and
+   apparmor_parser -r /etc/apparmor.d/ariesd`,
+   `/etc/apparmor.d/ariesd-stdio` with SSH on, and
    `/etc/apparmor.d/ariesd-default` where installed. The new
    `ariesd-admin` reads the stand-ins' key, which v0.12.0's denied
    (PR 665), so
@@ -313,9 +316,11 @@ starting `dump:`:
 1. **Remove every key v0.12.0 does not know** from
    `/etc/aries/ariesd.yaml`, which v0.12.0 reads strictly and refuses
    at start: `keys:` (with `accept:`), `events:`, `crypto:` (with
-   `legacy_signing` and `profile`) and every `key_exchange:`.
-   `--rollback` itself reads the file leniently on what v0.13.0 refuses
-   without the setting, so the way back is open.
+   `legacy_signing` and `profile`) and every `key_exchange:`. Remove
+   `min_version: "1.2"` too (v0.12.0's default is 1.2 anyway):
+   `--rollback` reads the config itself, leniently only on ACME and
+   `keys: accept:`, and refuses `min_version: "1.2"` once
+   `key_exchange: any` is gone.
 2. **Roll back with the restore**:
 
    ```sh
@@ -330,9 +335,12 @@ starting `dump:`:
    changes, naming the line; restore by hand then
    ([Restore](server.md#restore)) and run `ariesd upgrade --rollback`.
    What was written since the dump is lost. If the restore itself
-   fails, it changes nothing and starts v0.13.0 again, on the config
-   you just edited: put back what v0.13.0 needs of it first, such as
-   `crypto: legacy_signing: allow` for ACME, or it will not start.
+   fails, it changes nothing and restarts v0.13.0 on the config you
+   just edited, which may refuse to start (ACME without
+   `legacy_signing`, or `min_version: "1.2"` without `key_exchange:
+   any`). To recover, put back `crypto: legacy_signing: allow` (and
+   `key_exchange: any` where `min_version: "1.2"` stays), then `sudo
+   systemctl restart ariesd`.
 3. **Clients**: `aries upgrade --rollback` on each machine that took
    v0.13.0, since its `aries` is refused by a v0.12.0 server.
    v0.12.0's `aries` ignores `.aries.yaml`'s `crypto:` and

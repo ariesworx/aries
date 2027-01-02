@@ -6102,7 +6102,8 @@ From v0.12.0, before you install this release:
    P-384 or ML-DSA certificate ([Moving off ACME](#moving-off-acme)).
    And `https: tls: min_version: "1.2"`, which v0.12.0's reference
    config shows, stops this release's start under the default
-   `key_exchange: hybrid`: remove it, set `"1.3"`, or set
+   `key_exchange: hybrid` (not in mode `proxy`): remove it, set
+   `"1.3"`, or set
    `key_exchange: any` ([Key exchange](#key-exchange)).
 4. **Providers.** Find providers that sign ES256 and have them sign
    RS256 or ES384. v0.12.0 logs no line for it: read each provider's
@@ -6139,9 +6140,9 @@ puts v0.12.0 back. So, as the `aries` user:
    needed, `login:` and `events:` ([Key exchange](#key-exchange)),
    which v0.12.0 does not know either.
 
-3. `sudo systemctl restart ariesd`, then `ariesd status` on the server,
-   which says the setting is on; a v0.12.0 `aries` does not show that
-   line.
+3. `sudo systemctl restart ariesd`, then `sudo -u aries -H ariesd
+   status` on the server, which says the setting is on; a v0.12.0
+   `aries` does not show that line.
 
 Set the same in each `.aries.yaml` whose server's host key is Ed25519.
 
@@ -6151,10 +6152,16 @@ setting (ACME, a legacy type in `keys: accept:`), so that the way
 back is open; but v0.12.0 reads its config strictly and refuses at
 start every key it does not know: `keys:`, `events:`, `crypto:` and
 every `key_exchange:`. Remove them, with `legacy_signing` and any
-`profile:` under `crypto:`, before `ariesd upgrade --rollback`. If a
-`--restore-dump` then fails, it starts this release again on that
-config: put back what this release needs of it first, such as
-`crypto: legacy_signing: allow` for ACME.
+`profile:` under `crypto:`, before `ariesd upgrade --rollback`, and
+remove `min_version: "1.2"` (v0.12.0's default is 1.2 anyway):
+`--rollback`'s own read of the config is lenient only on ACME and
+`keys: accept:`, and refuses `min_version: "1.2"` once `key_exchange:
+any` is gone. If a `--restore-dump` then fails, this release is
+restarted on the edited config and may refuse to start (ACME without
+`legacy_signing`, or `min_version: "1.2"` without `key_exchange:
+any`): put back `crypto: legacy_signing: allow` (and `key_exchange:
+any` where `min_version: "1.2"` stays), then `sudo systemctl restart
+ariesd`.
 
 ## Backups and restore
 
