@@ -10,11 +10,12 @@ computer, answers on `127.0.0.1` only, and keeps its data in Docker
 volumes. To run Aries for real, see [Running a server](server.md) and
 the [deployment examples](deploy/README.md).
 
-> **Before the first release.** The quickstart runs the `ariesd` image
-> that a release publishes. v0.13.0 is the first release to publish
-> it, and the compose file pins its digest once that image is public.
-> Until then, `docker compose up` stops and asks for
-> `QUICKSTART_ARIESD`: see [Before the first release](#before-the-first-release).
+> **Until the digest is pinned.** The quickstart runs the `ariesd`
+> image that a release publishes. v0.13.0 is the first release to
+> publish it, and a pull request that follows the tag pins its digest
+> in the compose file. Until the compose file pins v0.13.0's digest,
+> `docker compose up` stops and asks for `QUICKSTART_ARIESD`: see
+> [Before the first release](#before-the-first-release).
 
 ## What you need
 
@@ -184,7 +185,7 @@ A port is set on every start, so give the same value each time.
 
 | What you see | What to do |
 |---|---|
-| `required variable QUICKSTART_ARIESD is missing a value` | No release has published the image yet: [Before the first release](#before-the-first-release) |
+| `required variable QUICKSTART_ARIESD is missing a value` | The compose file does not pin v0.13.0's digest yet (a follow-up to the tag): [Before the first release](#before-the-first-release) |
 | `port is already allocated` | Something else uses that port: pick another with `QUICKSTART_PORT` (or the profile's variable) |
 | `QUICKSTART_USER is '…', and this quickstart was started as '…'` | Start with the first name, or start over (below) to use another |
 | `.aries.yaml is not the quickstart's` in `docker compose logs setup` | The folder already had a `.aries.yaml`: start the quickstart in a new, empty folder |
@@ -194,8 +195,9 @@ A port is set on every start, so give the same value each time.
 
 ## Before the first release
 
-Until a release publishes the `ariesd` image, build it from a clone of
-the repository with Docker, and name it when you start:
+Until the compose file pins v0.13.0's digest (a follow-up to the tag),
+build the `ariesd` image from a clone of the repository with Docker,
+and name it when you start:
 
 ```sh
 git clone https://github.com/ariesworx/aries && cd aries
@@ -203,9 +205,9 @@ docker build -f deploy/docker/ariesd.Dockerfile -t ariesd-quickstart:local .
 cd /path/to/aries-eval && QUICKSTART_ARIESD=ariesd-quickstart:local docker compose up -d --wait
 ```
 
-Give `QUICKSTART_ARIESD` on every start. Once a release publishes the
-image, the compose file pins it by digest, and the variable is only for
-trying another build.
+Give `QUICKSTART_ARIESD` on every start. Once the compose file pins
+v0.13.0's image by digest, the variable is only for trying another
+build.
 
 ## How it is built
 

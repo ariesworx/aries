@@ -795,6 +795,8 @@ first with the fix for a missing one:
    `scripts/ariesd-image.sh build` and loads it into the cluster (`kind
    load docker-image`); after the next release, the values pin its
    digest and the build step goes, as the quickstart's plan has it.
+   (2 January 2027: v0.13.0 releases the image; the digest pin follows
+   the tag.)
 7. **Wait and print.** `helm install --wait` on readiness, then the
    `.aries.yaml` to paste (`server.url`, `server.ca`, the project, the
    key's path) and the `aries setup claude-code` line, as the

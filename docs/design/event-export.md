@@ -9,7 +9,8 @@ CloudEvents 1.0 over HTTPS, and the bus adapters, NATS first, live in a
 separate binary as Sextant does (decision 98). This document designs
 within that direction and does not argue it again. §9 has the decision
 proposed for the maintainer to record. Nothing in it is built beyond
-the port, `internal/eventbus`, on `main`.
+the port, `internal/eventbus`, on `main`. (2 January 2027: v0.13.0
+releases E1 to E5, below.)
 
 **Status, 31 December 2026.** E1 to E5 are built on `main`, for the
 release after v0.12.0, which has not shipped (2 January 2027: they
@@ -750,7 +751,7 @@ and choices ([docs/relay.md](../relay.md) is the guide):
   `ariesd control new-epoch` writes it.
 - **No release yet.** The maintainer chose (30 December 2026) to leave
   `aries-relay` out of the release until E5, as Sextant is: it is built
-  from a checkout.
+  from a checkout. (2 January 2027: v0.13.0 releases it, for Linux.)
 
 ### 4.6 As built: E5 (31 December 2026, ar-e3ewjeam)
 
