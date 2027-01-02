@@ -74,7 +74,9 @@ long each backend lived on:
 So the session's own Postgres settings are what end it, at idle plus
 interval times count. An unprivileged role can set them, and the server
 needs no change. `tcp_user_timeout` does nothing for an idle
-connection: it bounds only data sent and not acknowledged.
+connection until the keepalives start probing: it bounds data sent and
+not acknowledged, which on an idle connection is only a probe. That is
+why the session with 5000 ms and the kernel's 7200 s idle lived on.
 
 ### 2.2 What ariesd sets
 
@@ -115,7 +117,9 @@ values the two agree at 120 s.
   own hook would not reach the fence) reads the four and then sets each
   that needs it, one `set_config` at a time, to the smaller of what the
   session already has and ariesd's value. A server whose operator set
-  shorter keepalives keeps them.
+  shorter keepalives keeps them. Where the count reads 0 over TCP
+  (Postgres on Windows, §3.1), ariesd sets neither the count nor
+  `tcp_user_timeout`, which would then be the only bound.
   Over TCP the keepalives read the kernel's values when Postgres's are
   0 (7200, 75 and 9 on Linux, §2.1), while `tcp_user_timeout` reads 0,
   which counts as none. Over a Unix socket all read zero and are left
@@ -128,15 +132,21 @@ values the two agree at 120 s.
   when the DSN names one as a parameter (`?tcp_keepalives_idle=300`),
   or in its `options` (`-c tcp_keepalives_idle=300` or
   `--tcp_keepalives_idle=300`), or `PGOPTIONS` does, which pgx reads
-  into `options`. That is the way to lengthen them, on a network whose
+  into `options`. `options` is matched as Postgres parses it: `-c name`
+  with or without a space (`-ctcp_keepalives_idle=300`), `--name`, and
+  a dash in the name read as an underscore (`--tcp-keepalives-idle=300`). That is the way to lengthen them, on a network whose
   pauses are longer than two minutes. A DSN that names only
   `tcp_user_timeout` leaves the keepalives at the kernel's, and §3's
   warning then says so. No `ariesd.yaml` setting is added. The four are
   not something a client can grow, so rule 18 does not ask for a
   `limits:` entry.
 - **Nothing here fails a connection.** An error that `AfterConnect`
-  returns closes the connection (pgconn), so it returns none: each
-  `set_config` is sent on its own, and an error from one is dropped.
+  returns closes the connection (pgconn), so it returns none for a
+  refused setting: each `set_config` is sent on its own, and an error
+  from one is dropped. The exception is a context canceled meanwhile,
+  or a connection that closed (`IsClosed`): then it returns
+  `ctx.Err()`, or the error, so that the pool is not handed a closed
+  connection.
   §3's check then reports what the session has. A Postgres on a system
   without `TCP_KEEPIDLE` may refuse a value that is not zero, or log
   the failure to set the socket option and go on; which it does is to
@@ -160,14 +170,17 @@ reconnect that holds the mutex.
 The **bound** is how long Postgres keeps a vanished ariesd's idle
 session, and so its writers' locks, by Linux's rule (§2.2): with
 `tcp_user_timeout` 0, idle plus interval times count; with it set, the
-larger of idle plus interval (the first probe must be out) and the
-timeout. On a server of another system it is computed the same way, as
+timeout rounded up to the next probe, at least one interval past idle
+(the first probe must be out): idle + interval × ceil(max(timeout −
+idle, interval) / interval). So 60 s and 10 s with a timeout of 95 s
+end at 100 s, and ariesd's own values at 120 s. On a server of another system it is computed the same way, as
 an estimate. It is **unknown** where the keepalives cannot be read:
 over a Unix socket all read 0, and nothing vanishes without the
 server's kernel knowing, so there is none to report; over TCP, a count
 of 0 (Postgres on Windows, which has no setting for it) gives no bound,
 and the status report says unknown and the start warning does not
-fire.
+fire. There ariesd sets neither the count nor `tcp_user_timeout`
+(§2.2), only the idle time and the interval.
 
 ### 3.2 The warning at start
 
@@ -304,7 +317,11 @@ the control store aries_control is served by another session on this database, w
 
 - **The recovery ends the one session that holds the refused lock**,
   by the lock itself: the statement is printed with the key's two
-  halves filled in, as Postgres shows them in `pg_locks`. It does not
+  halves filled in, as Postgres shows them in `pg_locks`. Both are
+  unsigned, since `classid` and `objid` are oids: the code computes
+  them as `uint32(uint64(key) >> 32)` and `uint32(key)`, never from the
+  signed key, so a negative key, or a low half of 2^31 or more, prints
+  what `pg_locks` shows. It does not
   end every `ariesd writer locks` session of the database, as the
   guide's statement of PR 662 does: several servers of Aries may share
   one database, each with a `control_schema` of its own (docs/server.md,
@@ -397,8 +414,8 @@ session was from (PR 662 found two from the old pod's address). See Q3.
   - the fence's keepalives read 60, 10, 6 and 120000, and the bound
     120 s, against a server with the defaults;
   - a server started with 10, 5 and 3 keeps them, with
-    `tcp_user_timeout` set to no more than their 25 s, and a bound
-    under 120 s (never lengthens, §2.2);
+    `tcp_user_timeout` set to exactly 25000, and a bound of 25 s
+    (never lengthens, §2.2);
   - a server with `tcp_user_timeout=60000` keeps it;
   - a DSN naming `tcp_keepalives_idle=300`, and one whose `options` set
     it, keep 300, and ariesd sets none;
@@ -406,13 +423,23 @@ session was from (PR 662 found two from the old pod's address). See Q3.
     and the bound is over the threshold;
   - a pool connection has the same values as the fence;
   - over the Unix socket all read zero, and the bound is unknown;
-  - a count of 0 over TCP gives an unknown bound (a pure function, since
-    no Linux server reads 0 there).
+  - a count of 0 over TCP gives an unknown bound, and ariesd sets
+    neither the count nor `tcp_user_timeout` (pure functions, since no
+    Linux server reads 0 there);
+  - the bound, as a pure function, with the timeout 0, with it on a
+    probe tick, and between ticks (60 s, 10 s and 95 s give 100 s);
+  - the DSN override, as a pure function over parameters, `options`
+    in each of Postgres's forms, and `PGOPTIONS`;
+  - `AfterConnect` returns nothing for a refused setting, and the
+    context's error when it is canceled.
 - **`internal/store`**, the refusal:
   - a second DB refused a schema another holds gets a `ServedError`
     whose holder's pid is the first's fence's (from `pg_stat_activity`
     by `application_name`), with `backend_start` and `state_change` set
     and in UTC, and `client_addr` empty over the socket;
+  - the key's halves, as a pure function: a negative key and one whose
+    low half is 2^31 or more give the unsigned halves `pg_locks` shows
+    (a schema's fixed key may not set either high bit);
   - the recovery statement names the lock's `classid` and `objid`,
     which match the row of `pg_locks` for the first's lock; ending the
     session it names frees the schema, and a third DB's fence on
