@@ -1133,14 +1133,18 @@ the maintainer's answers to the worker's plan of the same day.
   fence still lets no two processes write, and a pod's start takes them
   at once.
 
-  A second run, with the node given back after the cut: with the
-  keepalives, one pod was ready 11 s after the node's return (it had been
-  ready since the failover). With the defaults, the node's return
+  Two more runs, with the node given back after the cut, repeated the
+  figures (NotReady 42 to 53 s, the old connections ended at 121 to
+  126 s, a new pod ready at 358 to 373 s with the keepalives, no restart).
+  With the keepalives, one pod was ready 11 s and 33 s after the node's
+  return (it had been ready since the failover). With the defaults, the node's return
   changed nothing: the old pod was gone, but its Postgres session, and
   with it the writer's lock, stood, since nothing at the pod's old
   address answers, not even with a reset, and the kernel's keepalive
   would not probe for two hours and more. The one pod left was still
-  refused by the fence 15 minutes later, eight restarts on. So with
+  refused by the fence 15 minutes later, eight restarts on; in the next
+  run, with two stale sessions from the old pod's address, a pod was
+  ready 97 s after they were ended. So with
   Postgres's defaults a lost node leaves the server down for up to about
   two hours and a quarter, whether or not the node returns; §2's "once
   Postgres notices" is that long. The guide gives the operator's
