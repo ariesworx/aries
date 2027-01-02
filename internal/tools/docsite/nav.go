@@ -49,6 +49,7 @@ var defaultNav = []section{
 	}},
 	{Title: "Running a server", Pages: []string{
 		"docs/server.md",
+		"docs/upgrade-to-0.13.md",
 		"docs/upgrade-to-0.5.md",
 		"docs/security-model.md",
 		"SECURITY.md",

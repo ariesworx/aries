@@ -12,6 +12,33 @@ of the newest minor release ([SECURITY.md](SECURITY.md)). Entries for v0.1.0 to 
 afterward, from the notes GitHub generated for each release; the project
 had another name then, and its notes say Aries and `aries` today.
 
+## v0.13.0 (unreleased)
+
+- Protocol 15, accepting 14: v0.12.0's `aries` keeps working against a
+  v0.13.0 server at the protocol, though its ES256 sign-ins and Ed25519
+  and P-256 keys are refused by default, v0.11.0's (protocol 13) is
+  refused, and `aries` v0.13.0 needs a v0.13.0 server; upgrade
+  `ariesd` first. Project
+  migration 0013 (the log's epoch), no control migration: `ariesd
+  upgrade` takes a dump first, and `--rollback --restore-dump` goes
+  back in one command (PR 584).
+- Breaking, post-quantum by default: only a hybrid key exchange and TLS
+  1.3 (PRs 656, 659), and Ed25519 and P-256 signatures, ES256 and ACME
+  refused, P-384 and ES384 in their place (PRs 647, 652, 660).
+  `key_exchange: any` and `crypto: legacy_signing: allow` opt out,
+  warned, until a release by 31 March 2027 removes them; follow
+  [Upgrading to 0.13](docs/upgrade-to-0.13.md).
+- Event export: a CloudEvents sink in ariesd, the op `events`, and
+  `aries-relay`, released for Linux, with NATS and JetStream (PRs 629
+  to 636). The `ariesd` image on GHCR (PR 613), a Docker quickstart
+  (PR 648), a Helm chart as a preview (PRs 657, 661, 662), and `ariesd
+  probe` and `migrations --plan` (PR 655).
+- The guard denies writes under `~/.ssh` and to popt's files, reads
+  what ssh, scp, sftp, rsync, xargs and env run, and gains glab's
+  denies (PRs 588 to 610); rerun `aries setup AGENT --write`. `aries
+  doctor` passes with no harness found (PR 651).
+- Notes: [docs/releases/v0.13.0.md](docs/releases/v0.13.0.md).
+
 ## v0.12.0 (2026-12-16)
 
 - Protocol 14, accepting 13: v0.11.0's `aries` keeps working against a

@@ -41,6 +41,7 @@ pages, with a navigation in this map's order.
 | [Running a server](server.md) | Setup step by step or with the installer, principals, admins, sign-in, settings, limits, observability, upgrades, backups, troubleshooting |
 | [Operating with Claude Code](server.md#operate-a-server-with-claude-code) | The `aries-ops` plugin: deploy and run a server by talking to Claude, with every change shown and approved first |
 | [Deployment examples](deploy/README.md) | [Local](deploy/local.md), [team](deploy/team.md) and [enterprise](deploy/enterprise.md) deployments with costs, [Google Cloud](deploy/gcp.md) with the installer's default profile, the [Docker test server](deploy/docker.md) and the [production ariesd image](deploy/ariesd-image.md); [Kubernetes](deploy/kubernetes.md), the chart's first part: its install and probes ([design](design/kubernetes.md)) |
+| [Upgrading to 0.13](upgrade-to-0.13.md) | From v0.12.0 to v0.13.0, a draft until the release: the inventory of keys, certificates and TLS peers, the opt-outs and their order, the checks after, and rolling back |
 | [Upgrading to 0.5](upgrade-to-0.5.md) | From v0.4.0 to v0.5.0: reinstalling `aries`, what to remove, and setting up a new server |
 | [Security model](security-model.md) | Identity, host keys, who may change what, the database role, untrusted text, the outbox and cache, releases, CI checks, dependencies |
 | [Security policy](../SECURITY.md) | How to report a vulnerability privately, and which releases get fixes |
