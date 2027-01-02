@@ -182,7 +182,8 @@ stops v0.12.0 at its next start or upgrade. Step 3 gives the order.
    `--legacy-signing`.) Reload the profiles: `sudo
    apparmor_parser -r /etc/apparmor.d/ariesd`, and
    `/etc/apparmor.d/ariesd-default` where installed. The new
-   `ariesd-admin` reads the stand-ins' key, which v0.12.0's denied, so
+   `ariesd-admin` reads the stand-ins' key, which v0.12.0's denied
+   (PR 665), so
    `control init`, `control invite`, `control new-epoch` and `import-bd`
    record the machine's stand-in rather than `unknown`; it also runs
    `psql` and ariesd's own binary for `--restore-dump`, and
