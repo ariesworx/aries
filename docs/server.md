@@ -1515,9 +1515,14 @@ v0.12.0, check that every client and peer can negotiate a hybrid:
 of Go 1.24 or later, a proxy that ends TLS on OpenSSL 3.5 or later,
 browsers in the sign-in flow, and the server's own peers below, its
 identity providers and event sink. Where that is not known, set
-`key_exchange: any` (and `login:`'s and `events:`'s) in the config
-before the upgrade, watch the classical handshakes that `aries admin
-status` counts, and remove `any` once that count stays at 0.
+`key_exchange: any` (and `login:`'s and `events:`'s) once the new
+binary is installed and before it starts, watch the classical
+handshakes that `aries admin status` counts, and remove `any` once that
+count stays at 0. v0.12.0 reads its config strictly and knows no
+`key_exchange`, so the setting cannot go in before the upgrade: use the
+order of [Before upgrading](#before-upgrading), which installs without
+a restart, then add the setting, then restart; and remove it, with
+`crypto:`, before `ariesd upgrade --rollback` to v0.12.0.
 `key_exchange: any` is the opt-out until a
 release by 31 March 2027 removes it: it takes Go's defaults, the hybrid
 when the client offers it and otherwise a classical curve, with
@@ -6093,8 +6098,12 @@ From v0.12.0, before you install this release:
    clients to pick it up.
 3. **Certificates.** With `mode: acme`, move to `mode: files` with a
    P-384 or ML-DSA certificate ([Moving off ACME](#moving-off-acme)).
-4. **Providers.** Find providers that sign ES256 (`journalctl -u ariesd
-   -g 'signin\.legacy_alg'`) and have them sign RS256 or ES384.
+4. **Providers.** Find providers that sign ES256 and have them sign
+   RS256 or ES384. v0.12.0 logs no line for it: read each provider's
+   discovery document (`id_token_signing_alg_values_supported`) and
+   its keys, where a key with `"crv": "P-256"` signs ES256. Once this
+   release runs, with `crypto.legacy_signing: allow`, each ES256 token
+   it takes is logged (`journalctl -u ariesd -g 'signin\.legacy_alg'`).
 5. **Sign-ins.** Each person's sign-in from before holds a P-256 key
    if their `aries` was older than ES384; they run `aries login` again
    after the upgrade, as the refusal says.
@@ -6119,6 +6128,11 @@ as the `aries` user:
      legacy_signing: allow
    ```
 
+   Where a client or peer may not negotiate a hybrid key exchange, add
+   `key_exchange: any` in the same step, under `https: tls:` and, as
+   needed, `login:` and `events:` ([Key exchange](#key-exchange)),
+   which v0.12.0 does not know either.
+
 3. `sudo systemctl restart ariesd`, then `aries admin status`, which
    says the setting is on.
 
@@ -6127,9 +6141,10 @@ Set the same in each `.aries.yaml` whose server's host key is Ed25519.
 **Rolling back to v0.12.0.** `ariesd upgrade --rollback` reads the
 config file leniently on what this release refuses without the
 setting (ACME, an Ed25519 type in `keys: accept:`), so that the way
-back is open; but v0.12.0 refuses a `crypto:` section at start. Remove
-`crypto:`, with `legacy_signing` and any `profile:` in it, before
-`ariesd upgrade --rollback`.
+back is open; but v0.12.0 refuses a `crypto:` section, and every
+`key_exchange:`, at start. Remove `crypto:`, with `legacy_signing` and
+any `profile:` in it, and each `key_exchange:`, before `ariesd upgrade
+--rollback`.
 
 ## Backups and restore
 

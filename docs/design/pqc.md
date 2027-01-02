@@ -773,8 +773,9 @@ classical SSH; SSH is unchanged until then, a classical exchange
 warned; before upgrading, check that every client and peer can
 negotiate a hybrid (Go 1.24 or later clients, OpenSSL 3.5 or later
 proxies, the identity providers and the event sink), or set
-`key_exchange: any` first and watch `aries admin status`'s classical
-handshakes.
+`key_exchange: any` once the new binary is installed and before it
+starts (v0.12.0 knows no such key; docs/server.md, Before upgrading)
+and watch `aries admin status`'s classical handshakes.
 
 The maintainer decided on 31 Dec 2026 that R1 and R2 may ship in one
 release, which sets PQ-11's "announce in one release, flip in the next"
