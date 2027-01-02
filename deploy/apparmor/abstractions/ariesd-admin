@@ -50,6 +50,16 @@ owner @{ariesd_keys_dir}/ r,
 owner @{ariesd_authorized_keys} r,
 @{ariesd_admin_keys} r,
 
+# The key of the stand-ins (telemetry: principals_key;
+# record_machine: hash), read only: control init, invite and
+# new-epoch, and import-bd, record the operator's machine by its
+# stand-in, and a command that migrates a schema hashes the machine
+# names stored before record_machine. The daemon alone makes the file
+# (ariesd-serve). Without this rule those events record the machine as
+# unknown, and such a migration refuses; a read-only command never
+# opens the key.
+owner @{ariesd_principals_key} r,
+
 # import-bd reads the file it is given and export-bd -o writes one,
 # through a temporary file beside it. Both stay in the top of the
 # account's home directory; anything else goes through a pipe
