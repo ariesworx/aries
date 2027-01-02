@@ -1154,7 +1154,10 @@ the maintainer's answers to the worker's plan of the same day.
   end every session whose `application_name` is `ariesd writer locks`,
   and scale back to 1. `measure.sh` now expects the stale session with
   the defaults, follows those steps, and records the time from the first
-  to a ready pod. Review found the first version of the recovery, which
+  to a ready pod: 21 s in CI, where of the old pod's two stale sessions
+  one was `ariesd writer locks`, holding the lock, and was ended, and the
+  other a connection of its pool, holding none (the keepalive run there
+  gave 125 s, 362 s and, after the node's return, 24 s). Review found the first version of the recovery, which
   ended a session by its `client_addr` once no pod had it, unsafe
   wherever that address is a node's or a gateway's.
 - **`proxy` (D14).** `tls.mode: proxy` has ariesd serve plain HTTP on
