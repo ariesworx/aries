@@ -17,7 +17,9 @@ March 2027). §13 has the maintainer's decisions on its sixteen
 questions, taken on 31 December 2026 with the goal of a quick, easy and
 secure experience for developers and non-developers alike; the
 sections say what each decided. Nothing in it is built: no chart, no
-code.
+code. (2 January 2027: `ariesd probe`, `ariesd migrations --plan`,
+`ariesd secrets copy` and slice 2's chart, a preview, shipped in
+v0.13.0, as the As built notes say.)
 
 Each fact about Kubernetes is from its documentation, and was not run
 for this design; each fact about Aries cites the guide or the file it
@@ -52,7 +54,8 @@ the text says so and the slice that settles it.
   (the stand-in key) and `/tmp` writable; in a pod the stand-in key
   comes from a Secret instead (§6), which leaves two. A release publishes it to GHCR; the package is
   not yet pullable without a token, so a chart pinned by digest waits
-  for the next release, as the quickstart's plan does.
+  for the next release, as the quickstart's plan does (2 January 2027:
+  v0.13.0 is the first release to publish it).
 - **HTTPS is a fresh server's transport**, SSH off by default
   ([server.md, The HTTPS listener](../server.md#the-https-listener)), with
   TLS by `acme`, `files` or `proxy`.

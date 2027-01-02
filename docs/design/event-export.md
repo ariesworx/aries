@@ -12,7 +12,8 @@ proposed for the maintainer to record. Nothing in it is built beyond
 the port, `internal/eventbus`, on `main`.
 
 **Status, 31 December 2026.** E1 to E5 are built on `main`, for the
-release after v0.12.0, which has not shipped: the sink (§3.8, As built:
+release after v0.12.0, which has not shipped (2 January 2027: they
+shipped in v0.13.0): the sink (§3.8, As built:
 E1), the events `ariesd` publishes through it (§3.9, As built: E2), the
 op `events` with the log's epoch, protocol 15 (§4.1, As built: E3),
 `aries-relay` with its log reader, receiver and stdout adapter (§4.5,

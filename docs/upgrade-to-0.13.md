@@ -1,8 +1,5 @@
 # Upgrading to 0.13
 
-> **Draft.** v0.13.0 is not released, and this guide is kept current
-> until it is.
-
 From v0.12.0 to v0.13.0, for an operator who runs a server and the
 people and agents who use it. [The release notes](releases/v0.13.0.md)
 say what changed and why.

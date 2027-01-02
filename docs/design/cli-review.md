@@ -13,7 +13,8 @@ the accepted proposals into two slices. **Nothing in it is built yet.**
 (31 Dec 2026, ar-axeehkxb: five proposals were built on 16 December
 2026, each with an As built note below; v0.12.0's notes name none of
 them, and the first, `recall`'s tags, is protocol 15's, so they are on
-`main` for the release after v0.12.0.)
+`main` for the release after v0.12.0. 2 Jan 2027: they shipped in
+v0.13.0.)
 
 It follows [surface-review.md](surface-review.md) (15 October 2026),
 whose §1 reviewed the same surface for what v1.0.0 would freeze, and

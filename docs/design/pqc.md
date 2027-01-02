@@ -8,7 +8,9 @@ public-key cryptography, a key exchange or a hash, and sets out stages
 that do what the statement asks ahead of its timeline, all by 31 March
 2027. It changes no code; the decisions, all made by the maintainer
 on 31 December 2026, are in §6.
-Nothing in it is built.
+Nothing in it is built. (2 January 2027: P0 and P1, and P2's and P3's
+R1 and R2, shipped together in v0.13.0, as the As built notes below
+say; R3 and P4 are open, by 31 March 2027.)
 
 Every fact about the statement is quoted from its text (§1, with the
 source of the text). Every fact about Go, `golang.org/x/crypto` and

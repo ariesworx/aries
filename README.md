@@ -25,12 +25,13 @@ running one server for its people and agents, and anyone weighing
 whether to adopt it: [Where to start](#where-to-start) has a path for
 each.
 
-> **Status: v0.12.0 is the current release.** Aries is pre-1.0 and not
+> **Status: v0.13.0 is the current release.** Aries is pre-1.0 and not
 > ready for production use yet. A release authenticates people and
 > services by keys; sign-in at an identity provider is built but not
 > part of what a release promises
-> ([decision 91](docs/design/aries.md#14-decisions)). Since v0.12.0,
-> `main` has gained event export, below. The
+> ([decision 91](docs/design/aries.md#14-decisions)). v0.13.0 is
+> post-quantum by default and refuses Ed25519 and P-256 keys: read
+> [Upgrading to 0.13](docs/upgrade-to-0.13.md) before upgrading. The
 > [changelog](CHANGELOG.md) says what each release added, and the
 > [roadmap](docs/roadmap.md) what is built.
 
@@ -59,14 +60,19 @@ the app's config
 ([Set up an agent](docs/agents.md#set-up-an-agent)). Any other agent
 that speaks MCP over stdio can run `aries mcp` itself, without the hook.
 
-**Event export** (on `main`, not yet in a release). `ariesd` can POST
-each request it answers, each usage write and each event of a
-project's log as CloudEvents to one URL, off until `events.url` is set
+**Event export.** `ariesd` can POST each request it answers, each
+usage write and each event of a project's log as CloudEvents to one
+URL, off until `events.url` is set
 ([Event export](docs/server.md#event-export)). `aries events` reads a
 project's event log by sequence number, as a feed does, and
-`aries-relay`, a binary of its own, carries both to a bus; it has only
-a stdout adapter so far, and a NATS adapter is coming
+`aries-relay`, a binary of its own, carries both to NATS, core or
+JetStream, or to stdout
 ([Running aries-relay](docs/relay.md)).
+
+**Deployment.** A release publishes the production `ariesd` image
+([Production ariesd image](docs/deploy/ariesd-image.md)), and a Helm
+chart, a preview in v0.13.0, runs it on Kubernetes
+([Kubernetes](docs/deploy/kubernetes.md)).
 
 ## What adopting Aries means
 
@@ -176,7 +182,7 @@ each are.
 
 **Someone deciding whether to adopt it**
 
-1. Try it on your own computer with Docker: from the next release, the
+1. Try it on your own computer with Docker: the
    [Quickstart](docs/quickstart.md) starts a server and prints what to
    run, with no keys or certificates to make by hand.
 2. [What adopting Aries means](#what-adopting-aries-means), above, then

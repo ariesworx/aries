@@ -11,9 +11,9 @@ volumes. To run Aries for real, see [Running a server](server.md) and
 the [deployment examples](deploy/README.md).
 
 > **Before the first release.** The quickstart runs the `ariesd` image
-> that a release publishes, and no release has published one yet. It
-> will be available from the release after v0.12.0, once that release's
-> image is public. Until then, `docker compose up` stops and asks for
+> that a release publishes. v0.13.0 is the first release to publish
+> it, and the compose file pins its digest once that image is public.
+> Until then, `docker compose up` stops and asks for
 > `QUICKSTART_ARIESD`: see [Before the first release](#before-the-first-release).
 
 ## What you need

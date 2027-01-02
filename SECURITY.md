@@ -42,12 +42,12 @@ only against their own installation and gives us time to fix the problem.
 
 Until v1.0.0, which is held as long as possible, every release is a minor
 version, and only the newest minor release gets security fixes. A fix
-ships as a patch of it (v0.12.1, say), not to older minor releases.
+ships as a patch of it (v0.13.1, say), not to older minor releases.
 
 | Version | Supported |
 |---|---|
-| 0.12.x | Yes |
-| Earlier than 0.12 | No: upgrade to the newest release |
+| 0.13.x | Yes |
+| Earlier than 0.13 | No: upgrade to the newest release |
 
 Each release accepts the protocol of the release before it, so upgrade
 `ariesd` first and then `aries` on each machine
