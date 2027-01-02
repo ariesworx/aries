@@ -8,14 +8,16 @@ has to be true before v1.0.0.
 
 ## Status
 
-v0.12.0 is the current release, and Aries is not ready for production
+v0.13.0 is the current release, and Aries is not ready for production
 use yet. v1.0.0, the production release, is held as long as possible;
 until then releases are minor versions, and a security fix is a patch
 of the newest one ([decision 93](design/aries.md#14-decisions)).
 
 - **Works today:** issues, claims, handoffs, the inbox, the live board,
   memory, token cost, people's hours, gates, locks, messages between
-  sessions, agent setup with `aries doctor`, and import from bd (beads).
+  sessions, event export with `aries-relay`, agent setup with `aries
+  doctor`, and import from bd (beads). `aries-relay`'s NATS tests run
+  in the test stack, not in CI.
 - **Built and passing its gates in the test stack:** many projects on
   one server, observability, work while the server cannot be reached,
   and a project's workflow, where *closed* means *landed*. None of the
@@ -31,6 +33,14 @@ of the newest one ([decision 93](design/aries.md#14-decisions)).
 Each release's notes have the whole of it; these are the points that
 decide the order of an upgrade.
 
+- **v0.13.0** speaks protocol 15 and accepts 14: v0.11.0's `aries` is
+  refused, and project migration 0013 runs, so the upgrade takes a dump
+  first. It refuses Ed25519 and P-256 keys and signatures, ES256, ACME
+  and classical key exchange by default, with two opt-outs until a
+  release by 31 March 2027 removes them: take the inventory of
+  [Upgrading to 0.13](upgrade-to-0.13.md) before installing it, reload
+  the AppArmor profiles, and rerun `aries setup AGENT --write`
+  ([notes](releases/v0.13.0.md)).
 - **v0.12.0** speaks protocol 14 and accepts 13: v0.10.0's `aries` is
   refused, and project migrations 0007 to 0012 and control migrations
   0009 to 0014 run, so the upgrade takes a dump first. Make each
@@ -100,15 +110,16 @@ and the names a dashboard or an alert relies on are kept. The
 | [v0.9.1](releases/v0.9.1.md) | Released 3 Dec 2026 | A security patch, protocol 11 unchanged and one control migration: human gates decided by the principal's kind, agent principals, and an installer that never runs what `aries` can replace as root |
 | [v0.10.0](releases/v0.10.0.md) | Released 3 Dec 2026 | Protocol 12, which no longer accepts v0.7.0's `aries`, and control migration 0008: organization memory, the org-admin role and a project audience, and the server workflow floor merged into a new issue |
 | [v0.11.0](releases/v0.11.0.md) | Released 10 Dec 2026 | Protocol 13, which no longer accepts v0.8.0's and v0.9.x's `aries`, and project migrations 0005 and 0006: claim courtesy on `start --take`, per-session inbox acknowledgements, pseudonymous stand-ins in the journal ([decision 97](design/aries.md#14-decisions)), and guard adapters for Cursor, Gemini CLI and Codex that ship switched off |
-| [v0.12.0](releases/v0.12.0.md) | Released 16 Dec 2026; current | Protocol 14, which no longer accepts v0.10.0's `aries`, project migrations 0007 to 0012 and control migrations 0009 to 0014: messages between sessions (`send`, `subscribe`) and the coordinator role, handles and machine stand-ins in the event log ([decision 97](design/aries.md#14-decisions)), the guard's push rules, an HTTP `CONNECT` proxy for `aries`, and GitLab as a forge in `aries prs merges` |
-| The next minor release | In progress on `main`, unreleased | Protocol 15, which will no longer accept v0.11.0's `aries`: event export ([event-export.md](design/event-export.md)), with the CloudEvents sink in `ariesd` (E1, E2), the op `events` and the log's epoch (E3), and `aries-relay` (E4) with its NATS adapter (E5); `recall` by tags and `digest` by labels; `ariesd`'s image on GHCR; GitLab in `aries outcome`; the dispatcher's run-slot hook |
+| [v0.12.0](releases/v0.12.0.md) | Released 16 Dec 2026 | Protocol 14, which no longer accepts v0.10.0's `aries`, project migrations 0007 to 0012 and control migrations 0009 to 0014: messages between sessions (`send`, `subscribe`) and the coordinator role, handles and machine stand-ins in the event log ([decision 97](design/aries.md#14-decisions)), the guard's push rules, an HTTP `CONNECT` proxy for `aries`, and GitLab as a forge in `aries prs merges` |
+| [v0.13.0](releases/v0.13.0.md) | Released 2 Jan 2027; current | Protocol 15, which no longer accepts v0.11.0's `aries`, and project migration 0013: post-quantum by default, with only a hybrid key exchange and TLS 1.3, and Ed25519, P-256, ES256 and ACME refused unless opted back in ([pqc.md](design/pqc.md), P0 to P3's R1 and R2); event export ([event-export.md](design/event-export.md)), with the CloudEvents sink in `ariesd`, the op `events` and the log's epoch, and `aries-relay` with its NATS adapter; `recall` by tags and `digest` by labels; `ariesd`'s image on GHCR, a Docker quickstart and a Helm chart as a preview; `ariesd upgrade --rollback --restore-dump`; GitLab in `aries outcome`; the dispatcher's run-slot hook |
+| A minor release by 31 March 2027 | Planned, unreleased | The post-quantum plan's R3 ([pqc.md](design/pqc.md#5-the-plan)): `key_exchange: any` and `crypto: legacy_signing: allow` removed and the SSH client hybrid only, and releases signed with ML-DSA-87 beside Ed25519 (P4). Its first protocol change raises the protocol to 16, accepting 15 |
 | A later minor release | Planned, unreleased | ACME against a real CA (it has run only against a test CA) and the security review's other deferred findings ([Not in v0.6.0](releases/v0.6.0.md#not-in-this-release)) |
 | 1.x | Planned | Sign-in against a real identity provider, with its security review; a remote MCP endpoint; GitHub's sign-in; a Claude Desktop extension; and stage 6's G3 to G5 ([Coming in 1.x](releases/v0.5.0.md#coming-in-1x)) |
 
 ## What comes next
 
-The open epics and issues in the project's own Aries, as of 31 December
-2026. Order within a line is not priority.
+The open epics and issues in the project's own Aries, as of 2 January
+2027. Order within a line is not priority.
 
 - **Event export** ([event-export.md](design/event-export.md)): `aries-relay`'s
   NATS integration tests in CI against a pinned `nats-server`, and the client's MCP tool calls and harness hooks as
@@ -135,9 +146,13 @@ The open epics and issues in the project's own Aries, as of 31 December
 - **Sign-in in production**: Microsoft 365 (Entra ID) sign-in on a real
   server, then people from outside one organization (several providers,
   guests, other tenants).
-- **Kubernetes**: a design for `ariesd`, Sextant, workload sign-in from
-  pods and the dispatcher ([kubernetes.md](design/kubernetes.md),
-  decided), then the chart.
+- **Post-quantum, by 31 March 2027** ([pqc.md](design/pqc.md)): R3,
+  which removes `key_exchange: any` and `crypto: legacy_signing:
+  allow`, and P4, releases dual-signed Ed25519 and ML-DSA-87, with
+  `aries upgrade` requiring the ML-DSA signature.
+- **Kubernetes** ([kubernetes.md](design/kubernetes.md)): the Helm
+  chart, a preview in v0.13.0, out of preview, then Sextant and
+  workload sign-in from pods; the dispatcher there is left to Bearings.
 - **Forges**: Bitbucket Cloud, and the dispatcher on a GitLab project.
 - **Packaging** ([packaging.md](design/packaging.md)): `aries.ico` and
   `aries.icns` (K1), the signed macOS `.pkg` (K3), the Windows `.msi`

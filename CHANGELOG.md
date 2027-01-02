@@ -12,7 +12,7 @@ of the newest minor release ([SECURITY.md](SECURITY.md)). Entries for v0.1.0 to 
 afterward, from the notes GitHub generated for each release; the project
 had another name then, and its notes say Aries and `aries` today.
 
-## v0.13.0 (unreleased)
+## v0.13.0 (2027-01-02)
 
 - Protocol 15, accepting 14: v0.12.0's `aries` keeps working against a
   v0.13.0 server at the protocol, though its ES256 sign-ins and Ed25519

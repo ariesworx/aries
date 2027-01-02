@@ -42,12 +42,12 @@ only against their own installation and gives us time to fix the problem.
 
 Until v1.0.0, which is held as long as possible, every release is a minor
 version, and only the newest minor release gets security fixes. A fix
-ships as a patch of it (v0.12.1, say), not to older minor releases.
+ships as a patch of it (v0.13.1, say), not to older minor releases.
 
 | Version | Supported |
 |---|---|
-| 0.12.x | Yes |
-| Earlier than 0.12 | No: upgrade to the newest release |
+| 0.13.x | Yes |
+| Earlier than 0.13 | No: upgrade to the newest release |
 
 Each release accepts the protocol of the release before it, so upgrade
 `ariesd` first and then `aries` on each machine
@@ -59,8 +59,8 @@ checksums verify against the signing key in the source
 ## Scope
 
 In scope: `aries` and `ariesd` as released from this repository;
-`aries-relay`, the event-export relay, from the first release that ships
-it (none has yet); `sextant`, which has no release yet, as built
+`aries-relay`, the event-export relay, as released from v0.13.0;
+`sextant`, which has no release yet, as built
 from it; the installers
 (`install.sh`, `install-server.sh`); the release process and the signing key; and the deployment files in
 `deploy/`.

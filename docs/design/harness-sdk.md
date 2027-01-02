@@ -57,8 +57,8 @@ go on the upgrade and hello follows at once.
 ## 2. Handshake and versioning
 
 The SDK package has its own semantic version. At connect it sends
-**protocol 14**, which v0.12.0 (accepts 13 to 14) and `main` and the
-next release (accept 14 to 15) both take.
+**protocol 14**, which v0.12.0 (accepts 13 to 14) and v0.13.0 (accepts
+14 to 15) both take.
 
 Hello carries `v` (the SDK's version), `p` (14), `proj` (the project
 UUID), `s` (session), `m` (machine) and `h` (harness). The welcome
