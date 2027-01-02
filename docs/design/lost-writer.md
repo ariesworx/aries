@@ -554,7 +554,10 @@ Review of the agreed page (PR 663, 2 January 2027) refined 2 within its
 intent: on Linux a nonzero `tcp_user_timeout` replaces the keepalive
 count, so 120 s set beside shorter keepalives would lengthen them.
 ariesd sets it to the keepalive bound it arrives at, at most 120 s, and
-the bound follows Linux's rule (§2.2, §3.1). The same review keyed the
+the bound follows Linux's rule (§2.2, §3.1). The maintainer confirmed
+this refinement on 2 Jan 2027: `tcp_user_timeout` is the keepalive
+bound, at most 120 s, and a shorter one the session has is kept. The
+same review keyed the
 recovery to the one lock, so that it ends no other server's fence on a
 shared database (§4.2), and tightened the rest: the holder found on a
 reconnect too (§4.1), the address kept out of `ServedError.Error()`
