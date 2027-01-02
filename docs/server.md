@@ -1522,7 +1522,8 @@ count stays at 0. v0.12.0 reads its config strictly and knows no
 `key_exchange`, so the setting cannot go in before the upgrade: use the
 order of [Before upgrading](#before-upgrading), which installs without
 a restart, then add the setting, then restart; and remove it, with
-`crypto:`, before `ariesd upgrade --rollback` to v0.12.0.
+every other key v0.12.0 does not know, before `ariesd upgrade
+--rollback` to v0.12.0 ([Before upgrading](#before-upgrading)).
 `key_exchange: any` is the opt-out until a
 release by 31 March 2027 removes it: it takes Go's defaults, the hybrid
 when the client offers it and otherwise a classical curve, with
@@ -6086,18 +6087,23 @@ remove it.
 
 From v0.12.0, before you install this release:
 
-1. **User keys.** Run `aries admin status`: its `keys by type` line
-   counts Ed25519 and P-256 keys. Have each holder make a P-384 key
+1. **User keys.** `aries admin key list NAME` shows each of a
+   principal's keys with its type; v0.12.0's `aries admin status` has
+   no count of them (its `keys by type` line comes with this release).
+   Have each holder of an Ed25519 or P-256 key make a P-384 key
    (`ssh-keygen -t ecdsa -b 384`) and an admin add it, beside the old
-   one; `aries admin key list NAME` shows each key's type. Services and
-   agents with a key in `ARIES_PRIVATE_KEY` or a key file get a new one
-   the same way.
+   one. Services and agents with a key in `ARIES_PRIVATE_KEY` or a key
+   file get a new one the same way.
 2. **Host key**, with SSH on. Add a P-384 host key and pin its
    fingerprint, beside the Ed25519 key's, in every `.aries.yaml`
    ([Adding a P-384 host key](#adding-a-p-384-host-key)), and wait for
    clients to pick it up.
 3. **Certificates.** With `mode: acme`, move to `mode: files` with a
    P-384 or ML-DSA certificate ([Moving off ACME](#moving-off-acme)).
+   And `https: tls: min_version: "1.2"`, which v0.12.0's reference
+   config shows, stops this release's start under the default
+   `key_exchange: hybrid`: remove it, set `"1.3"`, or set
+   `key_exchange: any` ([Key exchange](#key-exchange)).
 4. **Providers.** Find providers that sign ES256 and have them sign
    RS256 or ES384. v0.12.0 logs no line for it: read each provider's
    discovery document (`id_token_signing_alg_values_supported`) and
@@ -6114,9 +6120,9 @@ its config strictly and knows no `crypto:` section, so the setting
 cannot go in before the new binary runs: neither v0.12.0's `ariesd
 upgrade` nor a restart of v0.12.0 would read the file. And with
 `systemd_unit:` set, `ariesd upgrade` restarts the new binary at once,
-which refuses a config of ACME or of an Ed25519 type in `keys:
-accept:` without the setting, so the upgrade puts v0.12.0 back. So,
-as the `aries` user:
+which refuses to start on a config of ACME without the setting, or of
+`min_version: "1.2"` under the default key exchange, so the upgrade
+puts v0.12.0 back. So, as the `aries` user:
 
 1. Comment out `systemd_unit:` in `/etc/aries/ariesd.yaml`, and run
    `ariesd upgrade`: it installs the new binary, and does not restart
@@ -6133,18 +6139,22 @@ as the `aries` user:
    needed, `login:` and `events:` ([Key exchange](#key-exchange)),
    which v0.12.0 does not know either.
 
-3. `sudo systemctl restart ariesd`, then `aries admin status`, which
-   says the setting is on.
+3. `sudo systemctl restart ariesd`, then `ariesd status` on the server,
+   which says the setting is on; a v0.12.0 `aries` does not show that
+   line.
 
 Set the same in each `.aries.yaml` whose server's host key is Ed25519.
 
 **Rolling back to v0.12.0.** `ariesd upgrade --rollback` reads the
 config file leniently on what this release refuses without the
-setting (ACME, an Ed25519 type in `keys: accept:`), so that the way
-back is open; but v0.12.0 refuses a `crypto:` section, and every
-`key_exchange:`, at start. Remove `crypto:`, with `legacy_signing` and
-any `profile:` in it, and each `key_exchange:`, before `ariesd upgrade
---rollback`.
+setting (ACME, a legacy type in `keys: accept:`), so that the way
+back is open; but v0.12.0 reads its config strictly and refuses at
+start every key it does not know: `keys:`, `events:`, `crypto:` and
+every `key_exchange:`. Remove them, with `legacy_signing` and any
+`profile:` under `crypto:`, before `ariesd upgrade --rollback`. If a
+`--restore-dump` then fails, it starts this release again on that
+config: put back what this release needs of it first, such as
+`crypto: legacy_signing: allow` for ACME.
 
 ## Backups and restore
 

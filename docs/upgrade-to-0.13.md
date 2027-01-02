@@ -36,16 +36,18 @@ with a way to check it.
    sudo -u aries -H sh -c 'cd /var/lib/aries && ariesd upgrade --check'
    ```
 
-   It lists the migrations to run and the dump it would take. Keep your
-   own backup as well ([Backups and restore](server.md#backups-and-restore)).
-3. **Principals' user keys.** As an admin:
+   It shows the migrations it would run. Keep your own backup as well
+   ([Backups and restore](server.md#backups-and-restore)).
+3. **Principals' user keys.** As an admin, for each principal:
 
    ```sh
-   aries admin status          # its "keys by type" line counts Ed25519 and P-256 keys
-   aries admin key list NAME   # each key's type, for one principal
+   aries admin key list NAME   # its TYPE column: ssh-ed25519, ecdsa-sha2-nistp256, ...
    ```
 
-   Every `ssh-ed25519` and `ecdsa-sha2-nistp256` key is refused by
+   On a server of many projects, the keys file ariesd writes for sshd
+   names every stored key's type too. `aries admin status`'s `keys by
+   type` line, which counts them, comes with v0.13.0 and shows only
+   after the upgrade. Every `ssh-ed25519` and `ecdsa-sha2-nistp256` key is refused by
    default, people's, agents' (`ARIES_PRIVATE_KEY`, a key file) and
    services' alike. Security keys (`sk-…`) are taken until 31 December
    2027. On a server of one project, read the types in the
@@ -68,9 +70,17 @@ with a way to check it.
    openssl x509 -in /etc/aries/tls/cert.pem -noout -text | grep -A2 'Public Key Algorithm'
    ```
 
-   ACME is refused by default, since its certificates are P-256. A
-   P-256 or Ed25519 certificate in files mode is served, with a warning
-   at start.
+   ACME is refused by default, since its certificates are P-256, and
+   stops the start. A P-256 or Ed25519 certificate in files mode is
+   served, with a warning at start. And a `min_version`:
+
+   ```sh
+   grep -n min_version /etc/aries/ariesd.yaml
+   ```
+
+   `min_version: "1.2"`, which v0.12.0's reference config shows, stops
+   the start under the default `key_exchange: hybrid`, which needs TLS
+   1.3: remove it, set `"1.3"`, or set `key_exchange: any` (step 2).
 6. **Login providers' token algorithms.** v0.12.0 logs nothing for it:
    read each `login: providers:` entry's discovery document, its
    `id_token_signing_alg_values_supported` and its keys, where a key
@@ -124,14 +134,17 @@ stops v0.12.0 at its next start or upgrade. Step 3 gives the order.
      sudo -u aries -H sh -c 'cd /var/lib/aries && ariesd upgrade'
      ```
 
-   - **With an opt-out**: `ariesd upgrade` restarts the new binary at
-     once when `systemd_unit:` is set, and the new binary refuses a
-     config of ACME, or of an Ed25519 or P-256 type in `keys: accept:`,
-     without the setting, so:
+   - **With an opt-out, or a config to change**: `ariesd upgrade`
+     restarts the new binary at once when `systemd_unit:` is set, and
+     the new binary refuses to start on a config of ACME without
+     `crypto: legacy_signing: allow`, or of `min_version: "1.2"` under
+     the default key exchange, so:
      1. Comment out `systemd_unit:` in `/etc/aries/ariesd.yaml`, and
         run `ariesd upgrade`: it takes the dump and installs the new
         binary, with no restart.
-     2. Add what you decided, and put `systemd_unit:` back:
+     2. Add what you decided (and remove a `min_version: "1.2"`, or
+        keep it beside `key_exchange: any`), and put `systemd_unit:`
+        back:
 
         ```yaml
         crypto:
@@ -143,9 +156,11 @@ stops v0.12.0 at its next start or upgrade. Step 3 gives the order.
 
      3. `sudo systemctl restart ariesd`.
 
-   Check: `aries admin status` names v0.13.0, and its `transports:` line
-   ends with the listener's `key_exchange` and its classical handshakes;
-   with the opt-out, a line says `crypto.legacy_signing` is on.
+   Check on the server, where the clients are still v0.12.0's and would
+   not show the new lines: `ariesd status` names
+   v0.13.0, its `transports:` line ends with the listener's
+   `key_exchange` and its classical handshakes, and with the opt-out a
+   line says `crypto.legacy_signing` is on.
 2. **The unit's reload** (optional). Add `ExecReload=+/bin/kill -HUP
    $MAINPID` under `[Service]` in ariesd's unit, then `sudo systemctl
    daemon-reload`, so that `systemctl reload ariesd` rereads the login
@@ -156,13 +171,15 @@ stops v0.12.0 at its next start or upgrade. Step 3 gives the order.
    `sudo -n systemctl stop UNIT`, which the guide's sudoers rule does
    not grant; add that line beside the restart's if you want the
    one-command rollback of [6](#6-rolling-back).
-4. **AppArmor**, where the profiles are installed: rerun
-   `install-server.sh --apparmor`; where it stops at a file that
-   differs, copy the release's `deploy/apparmor/ariesd`,
-   `deploy/apparmor/tunables/ariesd` and
+4. **AppArmor**, where the profiles are installed: copy the release's
+   `deploy/apparmor/ariesd`, `deploy/apparmor/tunables/ariesd` and
    `deploy/apparmor/abstractions/ariesd-admin` over their copies under
    `/etc/apparmor.d/`, carrying over any path you changed in the
-   tunables, and run it again. Reload the profiles: `sudo
+   tunables. (A rerun of `install-server.sh --apparmor` does this, and
+   stops at each file that differs, but needs the first run's flags,
+   `--admin`, `--admin-key` and the rest, and this installer refuses
+   an Ed25519 or P-256 `--admin-key` and `--tls acme` without
+   `--legacy-signing`.) Reload the profiles: `sudo
    apparmor_parser -r /etc/apparmor.d/ariesd`, and
    `/etc/apparmor.d/ariesd-default` where installed. The new
    `ariesd-admin` reads the stand-ins' key, which v0.12.0's denied, so
@@ -171,7 +188,8 @@ stops v0.12.0 at its next start or upgrade. Step 3 gives the order.
    `psql` and ariesd's own binary for `--restore-dump`, and
    `ariesd-serve` reads event export's files under `/etc/aries/events`.
    Check: `sudo aa-status | grep ariesd`.
-5. **The installer**, for a new server or a rerun: it serves files mode
+5. **The installer**, for a new server or a rerun (with the first
+   run's flags): it serves files mode
    by default and needs `--cert` and `--key`; `--tls acme`, an Ed25519
    or P-256 `--admin-key` and `--host-key ed25519` need
    `--legacy-signing`, which writes `crypto: legacy_signing: allow`. On
@@ -291,11 +309,12 @@ release that refuses it.
 With the dump `ariesd upgrade` took, whose path it printed on a line
 starting `dump:`:
 
-1. **Remove what v0.12.0 refuses** from `/etc/aries/ariesd.yaml`:
-   `crypto:` (with `legacy_signing` and `profile`) and every
-   `key_exchange:`. `--rollback` itself reads the file leniently on
-   what v0.13.0 refuses without the setting, so the way back is open,
-   but v0.12.0 refuses those keys at start.
+1. **Remove every key v0.12.0 does not know** from
+   `/etc/aries/ariesd.yaml`, which v0.12.0 reads strictly and refuses
+   at start: `keys:` (with `accept:`), `events:`, `crypto:` (with
+   `legacy_signing` and `profile`) and every `key_exchange:`.
+   `--rollback` itself reads the file leniently on what v0.13.0 refuses
+   without the setting, so the way back is open.
 2. **Roll back with the restore**:
 
    ```sh
@@ -309,7 +328,10 @@ starting `dump:`:
    Without the sudoers line for the stop it is refused before anything
    changes, naming the line; restore by hand then
    ([Restore](server.md#restore)) and run `ariesd upgrade --rollback`.
-   What was written since the dump is lost.
+   What was written since the dump is lost. If the restore itself
+   fails, it changes nothing and starts v0.13.0 again, on the config
+   you just edited: put back what v0.13.0 needs of it first, such as
+   `crypto: legacy_signing: allow` for ACME, or it will not start.
 3. **Clients**: `aries upgrade --rollback` on each machine that took
    v0.13.0, since its `aries` is refused by a v0.12.0 server.
    v0.12.0's `aries` ignores `.aries.yaml`'s `crypto:` and

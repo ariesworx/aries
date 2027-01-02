@@ -15,7 +15,8 @@ had another name then, and its notes say Aries and `aries` today.
 ## v0.13.0 (unreleased)
 
 - Protocol 15, accepting 14: v0.12.0's `aries` keeps working against a
-  v0.13.0 server, v0.11.0's (protocol 13) is refused, and `aries`
+  v0.13.0 server at the protocol, though its ES256 sign-ins and Ed25519
+  keys are refused by default, v0.11.0's (protocol 13) is refused, and `aries`
   v0.13.0 needs a v0.13.0 server; upgrade `ariesd` first. Project
   migration 0013 (the log's epoch), no control migration: `ariesd
   upgrade` takes a dump first, and `--rollback --restore-dump` goes
