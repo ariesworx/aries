@@ -1,0 +1,61 @@
+{{- if eq (include "aries.networkPolicy" .) "true" -}}
+{{- include "aries.checkProxy" . -}}
+# ariesd's NetworkPolicy (docs/design/kubernetes.md §4, D14). With
+# tls.mode proxy, ariesd serves plain HTTP to any address in
+# tls.proxy.trusted, a CIDR that other pods share; this policy is what
+# keeps them out: ariesd's port admits the proxy's pods alone. Egress is
+# DNS, Postgres and networkPolicy.extraEgress, nothing else. kubelet's
+# exec probes need no network, and the hook Jobs' pods are not selected.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "aries.fullname" . }}
+  labels:
+    {{- include "aries.labels" . | nindent 4 }}
+spec:
+  # The labels the Deployment's own selector uses, which podLabels may
+  # not change (the install refuses it).
+  podSelector:
+    matchLabels:
+      {{- include "aries.selectorLabels" . | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - ports:
+        - port: {{ include "aries.portName" . }}
+          protocol: TCP
+      {{- if eq (include "aries.proxy" .) "true" }}
+      from:
+        {{- toYaml .Values.networkPolicy.proxyFrom | nindent 8 }}
+      {{- else if .Values.networkPolicy.from }}
+      from:
+        {{- toYaml .Values.networkPolicy.from | nindent 8 }}
+      {{- end }}
+    {{- if and .Values.collector.enabled .Values.collector.prometheus.enabled }}
+    # By number: the port is the Collector's, a native sidecar, which is
+    # an init container, and a network plugin may resolve a named port
+    # among the pod's containers alone, so that the rule would match
+    # nothing.
+    - ports:
+        - port: {{ .Values.collector.prometheus.port }}
+          protocol: TCP
+      {{- /* No scrapers named admits any pod, as a rule with no from does. */}}
+      {{- with .Values.collector.scrapers }}
+      from:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    {{- end }}
+  egress:
+    - to:
+        {{- toYaml .Values.networkPolicy.dns | nindent 8 }}
+      ports:
+        - {port: 53, protocol: UDP}
+        - {port: 53, protocol: TCP}
+    - to:
+        {{- toYaml .Values.networkPolicy.postgres.to | nindent 8 }}
+      ports:
+        - port: {{ .Values.networkPolicy.postgres.port }}
+          protocol: TCP
+    {{- with .Values.networkPolicy.extraEgress }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+{{- end }}

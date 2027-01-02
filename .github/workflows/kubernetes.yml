@@ -9,11 +9,22 @@ name: kubernetes
 # a pull request that changes the chart or what it runs. Until a release
 # publishes the ariesd image anonymously, up.sh builds it from the
 # checkout and loads it into the node. Not a required check.
+#
+# The measure job takes the measurements of docs/design/kubernetes.md §6
+# and §2 (deploy/helm/ci/measure.sh) on a cluster of its own, in half an
+# hour or so: only by hand (measure: true), or on a pull request labeled
+# kubernetes-measure.
 on:
   schedule:
     - cron: '20 5 * * *'  # every day, 05:20 UTC, after quickstart
   workflow_dispatch:
+    inputs:
+      measure:
+        description: Also run the measure job (deploy/helm/ci/measure.sh)
+        type: boolean
+        default: false
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
     paths:
       - deploy/helm/**
       - deploy/docker/ariesd.Dockerfile
@@ -39,10 +50,13 @@ env:
 
 jobs:
   kind:
+    # A label added to a pull request is the measure job's business alone.
+    if: github.event.action != 'labeled'
     runs-on: ubuntu-24.04
-    # Building the image, a cluster, Postgres, an install, three upgrades
-    # and a reinstall: ten minutes or so. This bounds a hang well past it.
-    timeout-minutes: 40
+    # Building the image, a cluster, Postgres, an install, three upgrades,
+    # a reinstall, then proxy mode and the Collector: fifteen minutes or
+    # so. This bounds a hang well past it.
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -73,6 +87,8 @@ jobs:
           echo "$bin" >>"$GITHUB_PATH"
       - name: helm lint
         run: helm lint deploy/helm/aries -f deploy/helm/aries/examples/kind/values.yaml --set image.digest=sha256:0000000000000000000000000000000000000000000000000000000000000000 --set project.id=00000000-0000-4000-8000-000000000000
+      - name: template.sh, the chart's renders and refusals
+        run: deploy/helm/ci/template.sh
       - name: up.sh --yes
         run: |
           set -o pipefail
@@ -125,3 +141,54 @@ jobs:
           else
             kind delete cluster --name aries-eval || true
           fi
+
+  measure:
+    # By hand, or on a pull request labeled kubernetes-measure: half an
+    # hour of a cluster of its own, to record figures, not to gate.
+    if: >-
+      (github.event_name == 'workflow_dispatch' && (inputs.measure == true || inputs.measure == 'true')) ||
+      (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'kubernetes-measure'))
+    runs-on: ubuntu-24.04
+    # A cluster, the image, an install, then two node cuts of up to ten
+    # and fifteen minutes with the recoveries after: about forty minutes.
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: kind and helm, pinned by checksum, and aries
+        run: |
+          set -eu
+          for pin in KIND_SHA256 HELM_SHA256 KIND_NODE; do
+            eval "v=\${$pin}"
+            [ -n "$v" ] || { echo "::error::$pin is not pinned in kubernetes.yml"; exit 1; }
+          done
+          bin=$RUNNER_TEMP/bin
+          mkdir -p "$bin"
+          go build -o "$bin/aries" ./cmd/aries
+          cd "$RUNNER_TEMP"
+          curl -fsSLo kind "https://github.com/kubernetes-sigs/kind/releases/download/$KIND_VERSION/kind-linux-amd64"
+          echo "$KIND_SHA256  kind" | sha256sum -c -
+          install -m 0755 kind "$bin/kind"
+          curl -fsSLo helm.tar.gz "https://get.helm.sh/helm-$HELM_VERSION-linux-amd64.tar.gz"
+          echo "$HELM_SHA256  helm.tar.gz" | sha256sum -c -
+          tar -xzf helm.tar.gz linux-amd64/helm
+          install -m 0755 linux-amd64/helm "$bin/helm"
+          echo "$bin" >>"$GITHUB_PATH"
+      - name: measure.sh
+        run: SUMMARY=$GITHUB_STEP_SUMMARY deploy/helm/ci/measure.sh "$RUNNER_TEMP/measure"
+      - name: What the cluster says, on a failure
+        if: failure()
+        run: |
+          kind get kubeconfig --name aries-measure >"$RUNNER_TEMP/kubeconfig" 2>/dev/null || exit 0
+          export KUBECONFIG=$RUNNER_TEMP/kubeconfig
+          kubectl get nodes -o wide || true
+          kubectl -n aries get pods -o wide || true
+          kubectl -n aries get events --sort-by=.lastTimestamp | tail -n 40 || true
+      - name: The cluster, removed
+        if: always()
+        run: kind delete cluster --name aries-measure || true

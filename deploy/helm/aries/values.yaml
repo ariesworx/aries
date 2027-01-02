@@ -22,13 +22,110 @@ host: ""
 publicUrls: []
 
 tls:
-  # files is the one mode the chart offers today; proxy waits for its
-  # NetworkPolicy (docs/design/kubernetes.md §4, D14), and ACME is never
-  # offered.
+  # files: ariesd ends TLS itself, from secretName, which a passthrough
+  # load balancer, Gateway TLSRoute or Ingress forwards unopened. This is
+  # the recommended mode: the key proof stays bound to the client's TLS
+  # session. proxy: an Ingress or proxy ends TLS and ariesd serves plain
+  # HTTP to it alone, behind the NetworkPolicy the chart renders
+  # (docs/design/kubernetes.md §4, D14). ACME is never offered.
   mode: files
-  # Required: a Secret of type kubernetes.io/tls, which cert-manager
-  # fills (privateKey ECDSA, size 384) or the operator makes.
+  # Required with files: a Secret of type kubernetes.io/tls, which
+  # cert-manager fills (privateKey ECDSA, size 384) or the operator makes.
   secretName: ""
+  proxy:
+    # Required with proxy: the addresses, or CIDRs, the proxy's pods
+    # connect from, usually the pod network's. A connection from any
+    # other address is closed unanswered; the NetworkPolicy is what keeps
+    # other pods in that CIDR out. The proxy's own TLS must offer
+    # X25519MLKEM768 with TLS 1.3, or every aries refuses it.
+    trusted: []
+    # ariesd's plain HTTP port behind the proxy.
+    port: 8080
+
+# The NetworkPolicy of ariesd's pods (D14): ingress to its port from the
+# proxy alone (or from anywhere, with files), and egress to DNS, Postgres
+# and extraEgress alone. Rendered always with tls.mode proxy, and with
+# files when enabled. A cluster whose network plugin enforces no
+# NetworkPolicy cannot keep other pods from claiming to be the proxy:
+# there, set enforced: false to install proxy mode without the policy,
+# which the notes then warn of.
+networkPolicy:
+  enabled: false
+  enforced: true
+  # Required with proxy: the NetworkPolicyPeers of the proxy's pods, such
+  # as the Ingress controller's:
+  #   - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: ingress-nginx}}
+  #     podSelector: {matchLabels: {app.kubernetes.io/name: ingress-nginx}}
+  proxyFrom: []
+  # With files: who may reach ariesd's port; empty is anyone.
+  from: []
+  # The cluster's DNS, which ariesd resolves Postgres's and the identity
+  # providers' names with. kube-dns's labels, which CoreDNS keeps.
+  dns:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: kube-system
+      podSelector:
+        matchLabels:
+          k8s-app: kube-dns
+  postgres:
+    # Required when the policy renders: the NetworkPolicyPeers of
+    # Postgres, a podSelector in the cluster or an ipBlock outside it.
+    to: []
+    port: 5432
+  # Everything else ariesd reaches, each a NetworkPolicyEgressRule: the
+  # identity providers' discovery and keys, an OTLP endpoint, the event
+  # sink. Nothing else leaves the pod.
+  extraEgress: []
+
+# An Ingress for tls.mode proxy, off by default; the controller's own
+# configuration must offer X25519MLKEM768 with TLS 1.3, which the chart
+# cannot check. docs/deploy/kubernetes.md gives ingress-nginx's
+# annotations for WebSockets and for server.md's per-address limits.
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  # The kubernetes.io/tls Secret the Ingress serves for host.
+  tlsSecretName: ""
+
+# The OpenTelemetry Collector as a sidecar, off by default (D2): it
+# scrapes ariesd's loopback listener and receives its OTLP on loopback,
+# both in the pod's own network namespace, and serves Prometheus on the
+# pod's address, or pushes OTLP to collector.otlp.endpoint. ariesd's
+# listener stays on loopback. Its configuration is
+# deploy/observability/collector.yaml's, less the debug exporter.
+collector:
+  enabled: false
+  image:
+    repository: otel/opentelemetry-collector
+    tag: "0.162.0"
+    digest: sha256:310a800ad69ee430e7c541796852a242c9c7db97aaad4daa5ccf843c525fbdb2
+    # Its own, not image.pullPolicy, which is Never where ariesd's image
+    # is loaded into the nodes by hand, as on kind.
+    pullPolicy: IfNotPresent
+  prometheus:
+    # Serve the metrics for a Prometheus that scrapes, on the pod's
+    # address at this port.
+    enabled: true
+    port: 9090
+  # Who may scrape it when a NetworkPolicy renders: NetworkPolicyPeers.
+  scrapers: []
+  otlp:
+    # Push metrics, traces and log records over OTLP/HTTP, to an https://
+    # endpoint; the policy then needs an extraEgress rule to it.
+    endpoint: ""
+    # A Secret whose key holds the backend's token, sent as a bearer
+    # token; never in values.
+    tokenSecret:
+      name: ""
+      key: token
+  resources:
+    requests:
+      cpu: 20m
+      memory: 64Mi
+    limits:
+      memory: 320Mi
 
 dsn:
   # Required: a Secret whose key holds the whole postgres:// URL, given

@@ -1,0 +1,26 @@
+# The Collector sidecar's receivers and processors (D2): those of
+# deploy/observability/collector.yaml, which scripts/kubernetes_test.go
+# holds this file to. The chart adds the exporters and the pipelines
+# from values (templates/_helpers.tpl, aries.collectorConfig). Both
+# receivers listen on, or read, the pod's loopback alone, which ariesd's
+# listener stays on.
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 127.0.0.1:4318
+  prometheus/ariesd:
+    config:
+      scrape_configs:
+        - job_name: ariesd
+          scrape_interval: 15s
+          static_configs:
+            - targets: ["127.0.0.1:9464"]
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 256
+service:
+  telemetry:
+    metrics:
+      level: none

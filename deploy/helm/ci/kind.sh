@@ -17,10 +17,19 @@
 #      leaves the running release as it was (D5).
 #   6. A reinstall on the same database runs control init again, which
 #      adds nothing (D13), and aries still signs in.
+#   7. tls.mode proxy behind deploy/helm/ci/proxy.yaml's nginx (D14):
+#      aries signs in through it with X25519MLKEM768 over TLS 1.3, and
+#      the NetworkPolicy is enforced both ways: a pod that is not the
+#      proxy is kept from ariesd's port and one that is reaches it, and
+#      ariesd's pods reach Postgres but not the API server or outside.
+#   8. The Collector sidecar (D2) serves ariesd's figures on the pod's
+#      port, to the scrapers the policy names alone.
 #
 # Needs kind, kubectl, helm, docker and openssl on PATH. Every generated
 # secret is passed on stdin, never in an argv.
 set -eu
+# The helm flags below carry [0], which an unquoted expansion would glob.
+set -f
 
 dir=${1:?usage: kind.sh DIR, the directory up.sh was given}
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
@@ -215,4 +224,109 @@ printf '%s\n' "$log" | grep -q "^project eval ($project) adopted" ||
 printf '%s\n' "$log" | grep -q '^principals: 0 added, [1-9][0-9]* already there; keys: 0 added, [1-9][0-9]* already there; members: 0 added, ' ||
 	die "the rerun of control init changed something: $log" "control init must leave what is there as it is"
 signedin || die "aries cannot reach the reinstalled server: $(tail -n 2 "$work/aries.err")" "run aries -C $dir doctor"
-say "$release on kind: probes, control init once and its rerun, a renewal with no restart, a dump before an upgrade and a refused one all checked"
+
+# 7. tls.mode proxy behind its NetworkPolicy (D14): ariesd serves plain
+# HTTP to the pod network's CIDR, and the policy admits the proxy's pods
+# alone to it. The proxy is deploy/helm/ci/proxy.yaml's nginx, which ends
+# TLS 1.3 with X25519MLKEM768 on the node port kind maps, so aries reaches
+# ariesd through it as before, with the same .aries.yaml.
+cidr=$(kubectl get nodes -o jsonpath='{.items[0].spec.podCIDR}')
+[ -n "$cidr" ] || die "the node names no pod CIDR" "read kubectl get nodes -o yaml"
+proxied="--set tls.mode=proxy --set config.https=null --set service.type=ClusterIP --set service.nodePort=null"
+# A label's value is a string: --set would make true a boolean, which
+# the chart refuses.
+proxied="$proxied --set tls.proxy.trusted[0]=$cidr --set-string networkPolicy.proxyFrom[0].podSelector.matchLabels.aries-proxy=true"
+proxied="$proxied --set networkPolicy.postgres.to[0].podSelector.matchLabels.app=postgres-fixture"
+# shellcheck disable=SC2086 # $proxied is flags this script made
+upgrade --wait $proxied
+kubectl -n "$ns" get networkpolicy "$release" >/dev/null || die "proxy mode rendered no NetworkPolicy" "read the chart's templates/networkpolicy.yaml"
+kubectl -n "$ns" apply -f "$here/proxy.yaml" >/dev/null
+kubectl -n "$ns" rollout status deployment/aries-proxy --timeout=300s
+# (a) aries, through the proxy, signs in: its TLS is the proxy's, which it
+# holds to TLS 1.3 and a hybrid group.
+signedin || die "aries cannot reach ariesd through the proxy: $(tail -n 2 "$work/aries.err")" "read kubectl -n $ns logs deployment/aries-proxy, and ariesd's log"
+# (b) the proxy's handshake, as an OpenSSL that offers the hybrid alone sees it.
+out=$(docker run --rm --network host --entrypoint openssl "$tls_client" \
+	s_client -connect "127.0.0.1:$port" -servername localhost -tls1_3 -groups X25519MLKEM768 </dev/null 2>&1 || true)
+printf '%s\n' "$out" | grep -q '^Negotiated TLS1.3 group: X25519MLKEM768$' ||
+	die "the proxy did not negotiate X25519MLKEM768 over TLS 1.3: $(printf '%s\n' "$out" | grep -i -e group -e protocol | head -n 3)" "read proxy.yaml's ssl_protocols"
+
+# probe NAME LABELS SCRIPT runs SCRIPT in bash, in a pod of the pinned
+# nginx image with LABELS (k=v,…), and returns its exit status.
+probe() {
+	kubectl -n "$ns" delete pod "$1" --ignore-not-found --wait=true >/dev/null
+	kubectl -n "$ns" run "$1" --image="$tls_client" --restart=Never --labels="$2" --command -- bash -c "$3" >/dev/null
+	i=0
+	while :; do
+		phase=$(kubectl -n "$ns" get pod "$1" -o jsonpath='{.status.phase}')
+		case $phase in
+		# Gone before the next step: a probe with ariesd's labels is also
+		# what the Service and pod() select.
+		Succeeded) kubectl -n "$ns" delete pod "$1" --wait=true >/dev/null; return 0 ;;
+		Failed)
+			# What it saw, for the failure that follows.
+			kubectl -n "$ns" logs "$1" 2>&1 | tail -n 20 | sed "s/^/kind.sh: $1: /" >&2 || true
+			kubectl -n "$ns" delete pod "$1" --wait=true >/dev/null
+			return 1
+			;;
+		esac
+		i=$((i + 1))
+		if [ "$i" -ge 120 ]; then
+			kubectl -n "$ns" logs "$1" 2>&1 | tail -n 20 | sed "s/^/kind.sh: $1: /" >&2 || true
+			die "the probe pod $1 did not finish in 4 minutes: $phase" "read kubectl -n $ns describe pod/$1"
+		fi
+		sleep 2
+	done
+}
+# connects HOST PORT, in a probe's script: up to ten tries, so that a new
+# pod's address is in the policy's rules before the last one.
+connects() { printf 'for i in 1 2 3 4 5 6 7 8 9 10; do timeout 3 bash -c "exec 3<>/dev/tcp/%s/%s" && exit 0; sleep 2; done; exit 1' "$1" "$2"; }
+# refused HOST PORT: one try of five seconds, which must not connect.
+refused() { printf 'sleep 5; if timeout 5 bash -c "exec 3<>/dev/tcp/%s/%s"; then exit 1; fi; exit 0' "$1" "$2"; }
+svc=$release.$ns.svc.cluster.local
+# (c) and (d): a pod without the proxy's label is kept out of ariesd's
+# port, and the same pod with it is let in. The second is what shows the
+# first is the policy's doing, and not a port that answers no one.
+probe np-other app=np-probe "$(refused "$svc" 8080)" ||
+	die "a pod that is not the proxy reached ariesd's plain HTTP port: the cluster's network plugin does not enforce the NetworkPolicy" "run kind with a network plugin that enforces NetworkPolicy; kindnet has since kind v0.24"
+probe np-proxy app=np-probe,aries-proxy=true "$(connects "$svc" 8080)" ||
+	die "a pod with the proxy's label could not reach ariesd's port" "read kubectl -n $ns get networkpolicy $release -o yaml"
+# (e) egress: a pod with ariesd's labels reaches Postgres and DNS, and
+# neither the API server nor an address outside the cluster.
+as_ariesd="app.kubernetes.io/name=aries,app.kubernetes.io/instance=$release,app.kubernetes.io/component=server"
+probe np-egress-pg "$as_ariesd" "$(connects "postgres.$ns.svc.cluster.local" 5432)" ||
+	die "ariesd's policy does not let it reach Postgres" "read networkPolicy.postgres.to"
+probe np-egress-api-control app=np-probe "$(connects kubernetes.default.svc.cluster.local 443)" ||
+	die "a pod no policy selects cannot reach the API server, so the egress check below would prove nothing" "read kubectl -n $ns get networkpolicy"
+probe np-egress-api "$as_ariesd" "$(refused kubernetes.default.svc.cluster.local 443)" ||
+	die "ariesd's policy lets it reach the API server" "read networkPolicy.extraEgress: it must name no more than ariesd needs"
+# The same address, from a pod the policy does not select, must connect,
+# or the refusal below would pass on a runner with no route out.
+probe np-egress-control app=np-probe "$(connects 1.1.1.1 443)" ||
+	die "a pod no policy selects cannot reach 1.1.1.1:443, so the egress check below would prove nothing" "run the job where the runner reaches the internet"
+probe np-egress-out "$as_ariesd" "$(refused 1.1.1.1 443)" ||
+	die "ariesd's policy lets it reach an address outside the cluster" "read networkPolicy.extraEgress"
+signedin || die "aries cannot reach ariesd through the proxy after the probes: $(tail -n 2 "$work/aries.err")" "read the proxy's log"
+say "proxy mode: aries through the proxy with X25519MLKEM768, the policy enforced both ways"
+
+# 8. The Collector sidecar (D2), opt-in: it scrapes ariesd's loopback
+# listener and serves the figures on the pod's port 9090, to the scrapers
+# the policy names alone.
+# shellcheck disable=SC2086 # as above
+upgrade --wait $proxied --set collector.enabled=true --set-string collector.scrapers[0].podSelector.matchLabels.aries-scraper=true
+ip=$(kubectl -n "$ns" get pod -l "app.kubernetes.io/name=aries,app.kubernetes.io/instance=$release" -o jsonpath='{.items[0].status.podIP}')
+# Twenty tries, each a GET of at most five seconds with Connection: close
+# into a file, three seconds apart, so the whole fits the probe's four
+# minutes; the Collector scrapes every 15. Each try prints the answer's
+# first lines and its count of aries_ lines, so a failure shows what the
+# port said.
+get="exec 3<>/dev/tcp/$ip/9090 && printf 'GET /metrics HTTP/1.0\\r\\nHost: x\\r\\nConnection: close\\r\\n\\r\\n' >&3 && cat <&3"
+scrape="for i in \$(seq 1 20); do timeout 5 bash -c \"$get\" >/tmp/m 2>&1; n=\$(grep -c '^aries_' /tmp/m); echo \"try \$i: \$(wc -c </tmp/m) bytes, \$n aries_ lines\"; head -n 3 /tmp/m; [ \"\$n\" -gt 0 ] && exit 0; sleep 3; done; exit 1"
+probe collector-scrape app=np-probe,aries-scraper=true "$scrape" ||
+	die "the Collector served no aries_ figures on $ip:9090 in twenty tries; its answers are above" "read kubectl -n $ns logs deployment/$release -c collector"
+# The scrape above is this refusal's control: the same port, from a pod
+# the policy names, answered.
+probe collector-other app=np-probe "$(refused "$ip" 9090)" ||
+	die "a pod that is no scraper reached the Collector's port" "read the policy's metrics rule"
+say "the Collector: ariesd's figures on the pod's port, to the scrapers alone"
+say "$release on kind: probes, control init once and its rerun, a renewal with no restart, a dump before an upgrade and a refused one, proxy mode behind its enforced NetworkPolicy, and the Collector all checked"

@@ -1081,8 +1081,161 @@ day:
   new image or download: kind, helm, the node image, `postgres` and
   `nginx` are the pins already admitted.
 
-Part 3 is the rest of slice 2: `proxy` with its NetworkPolicy (D14),
-the Collector sidecar (D2), and §2's and §6's measurements on kind.
+**As built (slice 2, part 3, 1 Jan 2027).** The measurements first, then
+`proxy` with its NetworkPolicy (D14) and the Collector sidecar (D2), with
+the maintainer's answers to the worker's plan of the same day.
+
+- **§6, measured** on kind (Kubernetes v1.37.0, the runner's kernel
+  7.0.0-1020-azure), by `deploy/helm/ci/measure.sh` before anything else:
+  one Secret mounted in a pod running as uid and gid 65532, at
+  `defaultMode` 0440 and at the default 0644, with `fsGroup: 65532` and
+  without. In every case the name and `..data` are symbolic links, 0777,
+  and `stat` through them (`stat -L`) gives the file's own mode and owner,
+  as §6 says the checks see it.
+
+  | `fsGroup` | `defaultMode` | The file, through `..data` | uid 65532 reads it |
+  |---|---|---|---|
+  | 65532 | 0440 | 0440, root:65532 | yes |
+  | 65532 | 0644 (default) | 0644, root:65532 | yes |
+  | none | 0440 | 0440, root:root | no |
+  | none | 0644 (default) | 0644, root:root | yes |
+
+  So §6's two outcomes hold: with `fsGroup` every file is readable by the
+  group, which Aries's `& 0o077` check refuses, and without it a mode
+  narrow enough to pass is unreadable by the process. A Secret's default
+  0644 is readable without `fsGroup`, and refused as others may read it.
+  D3's copy stands.
+- **§2, measured** on a cluster of a control plane and two workers, by
+  the same script: ariesd on one worker, the Postgres fixture on the
+  other, then every packet of ariesd's worker dropped (iptables on its
+  `eth0`, no reset sent, as a lost node's), timed from the cut in
+  five-second polls. Twice, the fixture's keepalives read over a TCP
+  session as ariesd connects, the node's `tcp_keepalive_time` 7200:
+
+  | | Postgres's keepalives (idle, interval, count) | Node NotReady | Postgres ends the old pod's connections | A new pod ready on the other worker | The new pod's restarts |
+  |---|---|---|---|---|---|
+  | The fixture's, the guide's | 60 s, 10 s, 6 | 53 s | 126 s | 373 s | 0 |
+  | Postgres's defaults, the kernel's | 7200 s, 75 s, 9 | 47 s | over 600 s | over 600 s | 5 |
+
+  With the keepalives, Postgres ends the lock's connection at idle plus
+  six probes, two minutes, well before Kubernetes evicts the pod (its
+  default toleration of an unreachable node is 300 s); the new pod then
+  starts at once and is ready about six minutes after the cut, with no
+  refusal. With the defaults, the old connection would stand for over two
+  hours: the new pod is refused at each start, `the control store
+  aries_control is served by another ariesd on this database` with the
+  fix to stop that ariesd first, and waits in `CrashLoopBackOff`. So the
+  fence holds as §2 says, a Deployment recovers by itself once Postgres
+  notices, and Postgres's keepalives are what bound the outage; the
+  guide (Postgres) recommends 60, 10 and 6. Found on the way: after a
+  restart of Postgres, an idle ariesd holds no writer's lock until its
+  next write, which takes them back (`internal/store/fence.go`); the
+  fence still lets no two processes write, and a pod's start takes them
+  at once.
+
+  Two more runs, with the node given back after the cut, repeated the
+  figures (NotReady 42 to 53 s, the old connections ended at 121 to
+  126 s, a new pod ready at 358 to 373 s with the keepalives, no restart).
+  With the keepalives, one pod was ready 11 s and 33 s after the node's
+  return (it had been ready since the failover). With the defaults, the node's return
+  changed nothing: the old pod was gone, but its Postgres session, and
+  with it the writer's lock, stood, since nothing at the pod's old
+  address answers, not even with a reset, and the kernel's keepalive
+  would not probe for two hours and more. The one pod left was still
+  refused by the fence 15 minutes later, eight restarts on; in the next
+  run, with two stale sessions from the old pod's address, a pod was
+  ready 97 s after they were ended. So with
+  Postgres's defaults a lost node leaves the server down for up to about
+  two hours and a quarter, whether or not the node returns; §2's "once
+  Postgres notices" is that long. The guide gives the operator's
+  recovery, which ends no live ariesd's session however addresses look
+  behind NAT: scale ariesd to 0, wait until no pod of it is listed (one on
+  a lost node is deleted by force only once that node is gone for good),
+  end every session whose `application_name` is `ariesd writer locks`,
+  and scale back to 1. `measure.sh` now expects the stale session with
+  the defaults, follows those steps, and records the time from the first
+  to a ready pod: 21 s in CI, where of the old pod's two stale sessions
+  one was `ariesd writer locks`, holding the lock, and was ended, and the
+  other a connection of its pool, holding none (the keepalive run there
+  gave 125 s, 362 s and, after the node's return, 24 s). Review found the first version of the recovery, which
+  ended a session by its `client_addr` once no pod had it, unsafe
+  wherever that address is a node's or a gateway's.
+- **`proxy` (D14).** `tls.mode: proxy` has ariesd serve plain HTTP on
+  `tls.proxy.port` (8080) to `tls.proxy.trusted`, a required list with no
+  default, and the chart renders `templates/networkpolicy.yaml` with it:
+  ariesd's pods (`name`, `instance`, `component: server`) admit their port
+  from `networkPolicy.proxyFrom` alone, and reach DNS
+  (`networkPolicy.dns`, kube-dns's labels), Postgres
+  (`networkPolicy.postgres.to`, required, and its port) and
+  `networkPolicy.extraEgress`, nothing else. The install refuses proxy
+  without `trusted`, `proxyFrom` or `postgres.to`, each with its fix, and
+  `networkPolicy.enforced: false` (D14's switch) renders proxy with no
+  policy, the notes warning that any pod in the CIDR may claim to be the
+  proxy. The same policy is there for `files`, off by default
+  (`networkPolicy.enabled`), as the maintainer chose. In proxy mode the
+  pod copies only the stand-in key and runs no `secrets-watch`, since
+  there is no pair to renew; the chart sets neither `min_version` nor
+  `key_exchange`, refuses both in `config:` (D12), and its notes and guide
+  say the proxy must offer TLS 1.3 with `X25519MLKEM768` and recommend
+  passthrough to `files`, which keeps the key proof bound to the
+  client's TLS session; the maintainer allowed the plain in-cluster hop
+  that proxy mode is. An optional Ingress, proxy's alone. The kind job
+  found that `--set …matchLabels.x=true` reaches the API server as a
+  boolean, which it refuses naming no value: the chart now refuses a
+  selector label that is not a string in any peer list, with the fix
+  (`--set-string`, or quote it). Review then found four ways the policy
+  could render "enforced" and still admit all, each now refused with its
+  fix: a proxy peer that selects a whole namespace, the cluster or every
+  address (an empty selector, an `ipBlock` of `/0`, v4 or v6); a
+  `podLabels` that changes the labels the policy selects ariesd by, which
+  it now takes from the Deployment's own selector; a `service.type` other
+  than `ClusterIP` in proxy mode, which would publish plain HTTP outside;
+  and, with the Collector in proxy mode, no `collector.scrapers`. It also
+  made `networkPolicy.enforced` required by the schema, so that `null`
+  cannot turn the check off unseen, and refused an OTLP endpoint with a
+  user or password in it.
+- **Enforcement, checked.** `deploy/helm/ci/kind.sh`'s step 7 upgrades the
+  installed release to proxy mode behind `deploy/helm/ci/proxy.yaml`, an
+  nginx of deploy/docker's pin (TLS 1.3 alone, OpenSSL 3.5) on kind's node
+  port, and checks that `aries` signs in through it, that it negotiates
+  `X25519MLKEM768`, that a pod without the proxy's label is kept from
+  ariesd's port while the same pod with it gets in (so the first is the
+  policy's doing), and that a pod with ariesd's labels reaches Postgres
+  and neither the API server nor an address outside. kind's own plugin,
+  kindnet, enforces NetworkPolicy, as the job's first run of step 7 showed
+  on kind v0.33 with its node image v1.37.0, so no CNI was added.
+- **The Collector (D2).** `collector.enabled`, off by default, runs
+  `otel/opentelemetry-collector` at deploy/docker's digest as a native
+  sidecar, so that it starts before ariesd and takes its last export.
+  Its receivers and processors are `files/collector-base.yaml`, held to
+  `deploy/observability/collector.yaml`'s by `scripts/kubernetes_test.go`
+  (helm reads no file outside the chart): it scrapes ariesd's
+  `127.0.0.1:9464` in the pod's namespace, so the listener stays on
+  loopback, and serves Prometheus on the pod's port 9090, or pushes OTLP
+  to an `https://` endpoint with a bearer token from a Secret, with
+  ariesd's traces and log records by OTLP on loopback. ariesd pushes no
+  metrics then (`OTEL_METRICS_EXPORTER=none`), so none reaches a backend
+  twice. The core distribution 0.162.0 has every component it uses. Its
+  pull policy is `collector.image.pullPolicy` (`IfNotPresent`): the kind
+  job found the sidecar taking ariesd's, which is `Never` where ariesd's
+  image is loaded into the nodes by hand, and never starting. The policy
+  admits its port by number: named, the port is the sidecar's, an init
+  container's, which kindnet's policy did not resolve, so that every
+  scrape was dropped. kind.sh's step 8 scrapes it from a pod the policy names and is refused
+  from one it does not.
+- **Images in `deps.allow`.** At the maintainer's asking, a scope
+  `images`: every image `deploy/` and the workflows run has a line with
+  its license, read at its source repository, and `internal/depcheck`'s
+  `TestImagesAreAllowed` holds every pin to a line, one tag and digest a
+  repository, every image named outside a comment to a digest (the forms
+  are in supply-chain.md's SC1 note), and every line to a pin.
+- **CI.** `deploy/helm/ci/template.sh` renders the chart in each mode and
+  checks every refusal with `helm template`; the kind job runs it before
+  `up.sh`. The `measure` job runs `measure.sh` on a cluster of three
+  nodes, by hand (`measure: true`) or on a pull request labeled
+  `kubernetes-measure`, and not as a gate. No new image or download.
+
+Slice 2 is done, less Postgres's client certificate as a file.
 
 Slice 2 ships on its own, as the epic says, and needs none of 3 to 7.
 Each slice that adds an image or an Action admits it by `deps.allow`

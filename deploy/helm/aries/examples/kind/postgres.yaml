@@ -93,6 +93,16 @@ spec:
             - ssl_key_file=/etc/postgres-tls/tls.key
             - -c
             - ssl_min_protocol_version=TLSv1.3
+            # Notice within two minutes a client that vanished, such as
+            # ariesd's pod on a node whose network was cut, and end its
+            # connection, the writer's lock with it; Linux's default
+            # waits over two hours (docs/deploy/kubernetes.md, Postgres).
+            - -c
+            - tcp_keepalives_idle=60
+            - -c
+            - tcp_keepalives_interval=10
+            - -c
+            - tcp_keepalives_count=6
           env:
             - name: POSTGRES_PASSWORD
               valueFrom:

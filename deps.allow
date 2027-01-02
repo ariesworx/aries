@@ -13,11 +13,13 @@
 #
 #   path  scope  license  since  reason
 #
-# path     a module's path, or an Action's owner/repo (a subpath, such as
-#          actions/cache/restore, is the same repository at the same commit)
+# path     a module's path, an Action's owner/repo (a subpath, such as
+#          actions/cache/restore, is the same repository at the same
+#          commit), or a container image's repository
 # scope    which may link or run it: aries, ariesd, both (the binaries),
 #          relay (aries-relay alone), tools (the gate's tools and tests
-#          only) or actions (workflows)
+#          only), actions (workflows) or images (containers that deploy/
+#          and the workflows run)
 # license  the SPDX identifier of the license its files carry; several,
 #          separated by commas, when each covers some of its files. What
 #          aries, ariesd or aries-relay links is Apache-2.0, BSD-2-Clause, BSD-3-Clause,
@@ -84,6 +86,26 @@ github.com/golangci/golangci-lint/v2  tools  GPL-3.0  2026-10-06  the linters th
 # release and the 14-day cooldown (30 for a new major) checked by hand.
 sigs.k8s.io/kind  tools  Apache-2.0  2026-12-31  a Kubernetes cluster in Docker, which the chart's kind job installs deploy/helm/aries on; run, never linked
 helm.sh/helm/v4  tools  Apache-2.0  2026-12-31  installs the chart (deploy/helm/aries) in its kind job, as an operator does; run, never linked
+
+# Container images that deploy/ (the test server, the quickstart, the
+# chart, its examples and CI) and the workflows run, each pinned by
+# digest, one digest for a repository wherever it is pinned
+# (internal/depcheck, TestImagesAreAllowed). The path is the image's
+# repository, with its registry when that is not Docker Hub. The license
+# is its main software's, with a packaging repository's or a bundled
+# program's where they differ; an image is run, never linked, so any
+# license may run. Each was read at the image's source repository on
+# GitHub. A bump is by hand, or Dependabot's for compose files, with the
+# 14-day cooldown (30 for a new major).
+golang  images  BSD-3-Clause  2026-10-11  builds aries and ariesd in the test server's and the release image's first stage (deploy/docker); Go's license, the docker-library packaging's too, on Debian
+ubuntu  images  Apache-2.0  2026-10-11  the test server's base (deploy/docker/Dockerfile), with sshd; the official-images packaging's license, its packages each their own
+postgres  images  PostgreSQL,MIT  2026-10-16  the database of the test server, the quickstart and the kind fixture, and pg_dump for the chart's dump before an upgrade; PostgreSQL's license, and the docker-library packaging's MIT
+nginx  images  BSD-2-Clause  2026-10-16  the test server's proxy profile, the kind job's proxy in front of ariesd, and the OpenSSL 3.5 that offers X25519MLKEM768 for the TLS checks of smoke.sh, check.sh and kind.sh
+otel/opentelemetry-collector  images  Apache-2.0  2026-10-12  the Collector of the test server's telemetry profile, and the chart's opt-in sidecar (D2)
+prom/prometheus  images  Apache-2.0  2026-10-12  the test server's prometheus profile, which checks the alert rules and the scrape of ariesd
+grafana/otel-lgtm  images  Apache-2.0,AGPL-3.0  2026-10-16  the observe profile's Grafana, Loki, Tempo and Mimir in one image, for the dashboards; its packaging Apache-2.0, the four it bundles AGPL-3.0
+quay.io/keycloak/keycloak  images  Apache-2.0  2026-10-15  the local identity provider of the test server's and the quickstart's identity profile
+kindest/node  images  Apache-2.0  2026-12-31  the node of the kind clusters up.sh and the kind job make; kind's and Kubernetes' license
 
 # GitHub Actions, each pinned by a 40-character commit with its version
 # in a comment.

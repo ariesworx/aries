@@ -10,11 +10,14 @@ import (
 	"math/big"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"go.yaml.in/yaml/v3"
 
 	"github.com/ariesworx/aries/internal/client"
 )
@@ -170,6 +173,51 @@ func TestKindNodePinned(t *testing.T) {
 	up := regexp.MustCompile(`(?m)^kind_node=(\S+)$`).FindStringSubmatch(read(t, kindUp))
 	if up == nil || up[1] != m[1] {
 		t.Errorf("%s's kind_node is %v, want kubernetes.yml's KIND_NODE %s", kindUp, up, m[1])
+	}
+}
+
+// The chart's Collector sidecar (D2) receives and scrapes what
+// deploy/observability's Collector does, with its processors: the one
+// tested example (internal/telemetry, harness_test.go), less its debug
+// exporter, which the chart replaces with what its values ask for. And it
+// pins deploy/docker's Collector, which internal/depcheck holds to one
+// digest everywhere.
+func TestChartCollectorIsObservabilitys(t *testing.T) {
+	t.Parallel()
+	type config struct {
+		Receivers  map[string]any `yaml:"receivers"`
+		Processors map[string]any `yaml:"processors"`
+		Service    struct {
+			Telemetry map[string]any `yaml:"telemetry"`
+		} `yaml:"service"`
+	}
+	var chart, example config
+	for _, f := range []struct {
+		path string
+		dst  *config
+	}{{"deploy/helm/aries/files/collector-base.yaml", &chart}, {"deploy/observability/collector.yaml", &example}} {
+		if err := yaml.Unmarshal([]byte(read(t, f.path)), f.dst); err != nil {
+			t.Fatalf("%s: %v", f.path, err)
+		}
+	}
+	if !reflect.DeepEqual(chart.Receivers, example.Receivers) {
+		t.Errorf("the chart's Collector receivers differ from deploy/observability's:\n chart %v\n  want %v", chart.Receivers, example.Receivers)
+	}
+	if !reflect.DeepEqual(chart.Processors, example.Processors) {
+		t.Errorf("the chart's Collector processors differ from deploy/observability's:\n chart %v\n  want %v", chart.Processors, example.Processors)
+	}
+	if !reflect.DeepEqual(chart.Service.Telemetry, example.Service.Telemetry) {
+		t.Errorf("the chart's Collector's own telemetry differs from deploy/observability's: %v, want %v", chart.Service.Telemetry, example.Service.Telemetry)
+	}
+	m := regexp.MustCompile(`(?m)^collector:\n(?:  .*\n|\n)*?  image:\n    repository: (\S+)\n    tag: "([^"]+)"\n    digest: (sha256:[0-9a-f]{64})\n`).FindStringSubmatch(read(t, chartValues))
+	if m == nil {
+		t.Fatalf("%s has no collector.image with repository, tag and digest", chartValues)
+	}
+	if got, want := m[1]+":"+m[2]+"@"+m[3], composeImage(t, "otel/opentelemetry-collector"); got != want {
+		t.Errorf("collector.image is %s, want deploy/docker/compose.yaml's %s", got, want)
+	}
+	if !strings.Contains(read(t, chartValues), "\ncollector:\n  enabled: false\n") {
+		t.Errorf("%s does not turn the Collector off by default", chartValues)
 	}
 }
 

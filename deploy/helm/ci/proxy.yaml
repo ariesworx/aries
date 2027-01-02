@@ -1,0 +1,105 @@
+# A TEST FIXTURE, never a recommended setup: the proxy kind.sh puts in
+# front of ariesd to check tls.mode proxy and its NetworkPolicy (D14). It
+# is nginx, deploy/docker's pinned image, whose OpenSSL 3.5 offers
+# X25519MLKEM768: it ends TLS 1.3 alone with up.sh's certificate, the
+# Secret aries-tls, and passes each request, the WebSocket upgrade on
+# /v1/connect among them, to ariesd's plain HTTP port. kind maps its node
+# port to 127.0.0.1:8443, so up.sh's .aries.yaml reaches ariesd through
+# it unchanged. Its pods carry aries-proxy=true, which the chart's
+# networkPolicy.proxyFrom names in kind.sh; its Service selects them by
+# app alone, so that a probe pod with that label is not its backend.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: aries-proxy
+data:
+  nginx.conf: |
+    pid /tmp/nginx.pid;
+    error_log /dev/stderr warn;
+    worker_processes 1;
+    events {
+        worker_connections 256;
+    }
+    http {
+        access_log /dev/stdout;
+        client_body_temp_path /tmp/nginx-client-body;
+        proxy_temp_path /tmp/nginx-proxy;
+        # The cluster's DNS, so that the Service's name is resolved at
+        # request time, not once at start.
+        resolver kube-dns.kube-system.svc.cluster.local valid=10s;
+        server {
+            listen 8443 ssl;
+            server_name localhost;
+            ssl_certificate /etc/nginx/tls/tls.crt;
+            ssl_certificate_key /etc/nginx/tls/tls.key;
+            # What every aries asks of the TLS it checks: 1.3 alone, with
+            # OpenSSL 3.5's default groups, X25519MLKEM768 first.
+            ssl_protocols TLSv1.3;
+            location / {
+                set $ariesd http://aries.aries.svc.cluster.local:8080;
+                proxy_pass $ariesd;
+                proxy_http_version 1.1;
+                proxy_set_header Upgrade $http_upgrade;
+                proxy_set_header Connection "upgrade";
+                proxy_set_header Host $host;
+                proxy_read_timeout 75s;
+                proxy_send_timeout 75s;
+            }
+        }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: aries-proxy
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: aries-proxy
+  template:
+    metadata:
+      labels:
+        app: aries-proxy
+        aries-proxy: "true"
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: nginx
+          image: nginx:1.31.10@sha256:a786635fd3c7b9a57ea089ab1c0713e510f3b548b65fe699ce3d59e4a926b37e
+          ports:
+            - {name: https, containerPort: 8443}
+          readinessProbe:
+            tcpSocket: {port: https}
+            periodSeconds: 2
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+              add: [CHOWN, DAC_OVERRIDE, SETGID, SETUID]
+          volumeMounts:
+            - {name: conf, mountPath: /etc/nginx/nginx.conf, subPath: nginx.conf, readOnly: true}
+            - {name: tls, mountPath: /etc/nginx/tls, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+            - {name: cache, mountPath: /var/cache/nginx}
+      volumes:
+        - name: conf
+          configMap: {name: aries-proxy}
+        - name: tls
+          secret: {secretName: aries-tls}
+        - name: tmp
+          emptyDir: {}
+        - name: cache
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: aries-proxy
+spec:
+  type: NodePort
+  selector:
+    app: aries-proxy
+  ports:
+    - {name: https, port: 443, targetPort: https, nodePort: 30443}

@@ -21,6 +21,7 @@
 {{- fail (printf "secretsWatch.interval %s: want from 1s to 1h, or the sidecar crash-loops and a renewal never reaches ariesd" $iv) -}}
 {{- end -}}
 {{- include "aries.checkInstall" . -}}
+{{- include "aries.checkCollector" . -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -45,6 +46,9 @@ spec:
         {{- end }}
       annotations:
         checksum/config: {{ include "aries.config" . | sha256sum }}
+        {{- if .Values.collector.enabled }}
+        checksum/collector: {{ include "aries.collectorConfig" . | sha256sum }}
+        {{- end }}
         {{- with .Values.podAnnotations }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
@@ -73,10 +77,12 @@ spec:
             {{- toYaml .Values.secretsWatch.resources | nindent 12 }}
           volumeMounts:
             {{- include "aries.secretsMounts" . | nindent 12 }}
+        {{- if ne (include "aries.proxy" .) "true" }}
         # A native sidecar, for the pod's life: it reads the Secrets again
         # each interval and replaces a copy that changed, and ariesd reads
         # the pair again when its files change, so a renewal needs no
-        # restart. A pass that fails keeps the last copies.
+        # restart. A pass that fails keeps the last copies. Behind a proxy
+        # there is no pair to renew, and no sidecar.
         - name: secrets-watch
           image: {{ include "aries.image" . }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
@@ -88,6 +94,40 @@ spec:
             {{- toYaml .Values.secretsWatch.resources | nindent 12 }}
           volumeMounts:
             {{- include "aries.secretsMounts" . | nindent 12 }}
+        {{- end }}
+        {{- if .Values.collector.enabled }}
+        # The Collector (D2), a native sidecar so that it starts before
+        # ariesd and stops after it, taking ariesd's last export. It reads
+        # ariesd's loopback listener in the pod's own network namespace,
+        # so the listener stays on loopback.
+        - name: collector
+          image: {{ include "aries.collectorImage" . }}
+          imagePullPolicy: {{ .Values.collector.image.pullPolicy }}
+          restartPolicy: Always
+          args: [--config, /etc/otelcol/config.yaml]
+          {{- if .Values.collector.otlp.tokenSecret.name }}
+          env:
+            - name: BACKEND_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.collector.otlp.tokenSecret.name }}
+                  key: {{ .Values.collector.otlp.tokenSecret.key }}
+          {{- end }}
+          {{- if .Values.collector.prometheus.enabled }}
+          ports:
+            - name: metrics
+              containerPort: {{ .Values.collector.prometheus.port }}
+              protocol: TCP
+          {{- end }}
+          securityContext:
+            {{- include "aries.containerSecurityContext" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.collector.resources | nindent 12 }}
+          volumeMounts:
+            - name: collector
+              mountPath: /etc/otelcol
+              readOnly: true
+        {{- end }}
       containers:
         - name: ariesd
           image: {{ include "aries.image" . }}
@@ -95,6 +135,9 @@ spec:
           args: [serve, --config, /etc/aries/ariesd.yaml]
           env:
             {{- include "aries.dsnEnv" . | nindent 12 }}
+            {{- if .Values.collector.enabled }}
+            {{- include "aries.collectorEnv" . | nindent 12 }}
+            {{- end }}
             {{- with .Values.env }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
@@ -103,8 +146,8 @@ spec:
             {{- toYaml . | nindent 12 }}
           {{- end }}
           ports:
-            - name: https
-              containerPort: 8443
+            - name: {{ include "aries.portName" . }}
+              containerPort: {{ include "aries.port" . }}
               protocol: TCP
           # Exec probes: the listener answers on loopback alone
           # (docs/design/kubernetes.md §5).
@@ -157,6 +200,11 @@ spec:
         {{- include "aries.secretVolumes" . | nindent 8 }}
         {{- if .Values.postgres.caSecretName }}
         {{- include "aries.pgCAVolume" . | nindent 8 }}
+        {{- end }}
+        {{- if .Values.collector.enabled }}
+        - name: collector
+          configMap:
+            name: {{ include "aries.fullname" . }}-collector
         {{- end }}
       {{- with .Values.nodeSelector }}
       nodeSelector:
