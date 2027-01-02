@@ -162,7 +162,15 @@ stops v0.12.0 at its next start or upgrade. Step 3 gives the order.
    `deploy/apparmor/tunables/ariesd` and
    `deploy/apparmor/abstractions/ariesd-admin` over their copies under
    `/etc/apparmor.d/`, carrying over any path you changed in the
-   tunables, and run it again. Check: `sudo aa-status | grep ariesd`.
+   tunables, and run it again. Reload the profiles: `sudo
+   apparmor_parser -r /etc/apparmor.d/ariesd`, and
+   `/etc/apparmor.d/ariesd-default` where installed. The new
+   `ariesd-admin` reads the stand-ins' key, which v0.12.0's denied, so
+   `control init`, `control invite`, `control new-epoch` and `import-bd`
+   record the machine's stand-in rather than `unknown`; it also runs
+   `psql` and ariesd's own binary for `--restore-dump`, and
+   `ariesd-serve` reads event export's files under `/etc/aries/events`.
+   Check: `sudo aa-status | grep ariesd`.
 5. **The installer**, for a new server or a rerun: it serves files mode
    by default and needs `--cert` and `--key`; `--tls acme`, an Ed25519
    or P-256 `--admin-key` and `--host-key ed25519` need
