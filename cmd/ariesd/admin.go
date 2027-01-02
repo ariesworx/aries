@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"github.com/ariesworx/aries/internal/bdimport"
@@ -101,14 +102,28 @@ func openAdminStore(ctx context.Context, env adminEnv, fl server.Settings, cfgPa
 // record_machine become if an admin command migrates it, as the daemon's
 // open would: under hash, with the key the daemon made at
 // telemetry: principals_key:, which this command reads and never makes.
+// It reads the key when it first hashes a machine, not when a store is
+// opened, so only a command that migrates or writes events opens it: a
+// read-only open, such as upgrade --check's, never does. Each recorder
+// reads it at most once (deploy/apparmor's ariesd-admin allows the read).
 func adminMachines(s server.Settings) func(string) (string, error) {
-	path, err := principalsKey(s)
-	if err != nil {
-		why := "no file is named for the key: " + err.Error()
-		return server.MachineRecorder(s.RecordMachine, func(string) (handle.Handle, bool) { return handle.Handle{}, false }, func() string { return why })
-	}
-	hash, noKey := telemetry.ReadMachineNamer(path)
-	return server.MachineRecorder(s.RecordMachine, hash, noKey)
+	read := sync.OnceValues(func() (func(string) (handle.Handle, bool), func() string) {
+		path, err := principalsKey(s)
+		if err != nil {
+			why := "no file is named for the key: " + err.Error()
+			return func(string) (handle.Handle, bool) { return handle.Handle{}, false }, func() string { return why }
+		}
+		return telemetry.ReadMachineNamer(path)
+	})
+	return server.MachineRecorder(s.RecordMachine,
+		func(name string) (handle.Handle, bool) {
+			hash, _ := read()
+			return hash(name)
+		},
+		func() string {
+			_, noKey := read()
+			return noKey()
+		})
 }
 
 // operatorMachine is what an operator's command on the server records

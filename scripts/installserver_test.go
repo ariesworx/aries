@@ -1216,6 +1216,25 @@ func TestAriesdServeReadsItsAppArmorLabel(t *testing.T) {
 	}
 }
 
+// TestAriesdAdminReadsTheStandInKey holds the operator's commands'
+// rules, which ariesd-admin and ariesd-default share, to reading the
+// stand-in key and never writing it: control init and the other commands
+// that write events record the operator's machine by its stand-in, and
+// the daemon alone makes the file (p5-machine run 53237545026).
+func TestAriesdAdminReadsTheStandInKey(t *testing.T) {
+	t.Parallel()
+	src := read(t, "deploy/apparmor/abstractions/ariesd-admin")
+	const rule = "\nowner @{ariesd_principals_key} r,\n"
+	if !strings.Contains(src, rule) {
+		t.Errorf("abstractions/ariesd-admin has no %q; without it control init records its machine as unknown", strings.TrimSpace(rule))
+	}
+	for line := range strings.SplitSeq(src, "\n") {
+		if f := strings.Fields(line); strings.Contains(line, "@{ariesd_principals_key}") && !strings.HasPrefix(strings.TrimSpace(line), "#") && strings.ContainsAny(f[len(f)-1], "wac") {
+			t.Errorf("abstractions/ariesd-admin lets the operator's commands write the stand-in key: %q; the daemon alone makes it", line)
+		}
+	}
+}
+
 // scriptUbuntuVersions returns the Ubuntu releases the installer accepts,
 // from its ubuntu_versions line.
 func scriptUbuntuVersions(t *testing.T) []string {

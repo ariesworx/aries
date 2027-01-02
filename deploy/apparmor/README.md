@@ -186,11 +186,29 @@ of the same day it read the key again at a restart and made a new one
 after the file was deleted. The 76 checks of the runs above passed with
 traces on, and nothing was denied.
 
-The bridge's and the operator's profiles have no rule for the file, so
-neither can read it: the operator's allows the top of the home
+The bridge's and the operator's profiles had no rule for the file, so
+neither could read it: the operator's allows the top of the home
 directory, and the key is one level down. Both were tried as the
 `aries` user, who owns the file, and both were refused and logged as
-`DENIED`.
+`DENIED`. The bridge's profile still has none.
+
+Since v0.12.0 the operator's commands read the key too: control init,
+invite and new-epoch, and import-bd, record the operator's machine by
+its stand-in under `record_machine: hash`, and a command that migrates
+a schema hashes the machine names stored before `record_machine`. So
+`abstractions/ariesd-admin` has `owner @{ariesd_principals_key} r,`,
+read only; the daemon alone makes the file. v0.12.0 shipped without the
+rule: p5-machine on 2 January 2027 found three
+`operation="open" profile="ariesd-admin" name="/var/lib/aries/telemetry/principals.key" … requested_mask="r"`
+denials on each runner, two from `control init` and one from
+`upgrade --check`. Refused, the read is quiet: those events record the
+machine as `unknown`, and such a migration refuses. The commands now
+read the key only when they first hash a machine, so only a command
+that migrates or writes events opens it: a read-only one, such as
+`upgrade --check`, does not. With the rule, p5-machine passed on
+2 January 2027 on Ubuntu 24.04, amd64 and arm64: the installer's
+`control init` and then `upgrade --check` under `ariesd-admin`, with no
+denial of an ariesd profile.
 
 ## On Ubuntu 26.04
 
